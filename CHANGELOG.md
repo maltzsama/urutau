@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.1](https://github.com/maltzsama/urutau/compare/v0.6.0...v0.6.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* bound decimal precision/scale and bump go-jose ([2dd39e3](https://github.com/maltzsama/urutau/commit/2dd39e34db6e13beef27274623bb6425224f3b68))
+* **decimal:** address review findings for negative-scale support ([a7c7156](https://github.com/maltzsama/urutau/commit/a7c7156735a53e2ffa89d280c21e533a0d416d91))
+* **decimal:** exact float quantization and Arrow scale range ([f8c0a3a](https://github.com/maltzsama/urutau/commit/f8c0a3a6098e098e2d0c307446e9a2d1bde7cf5c))
+* **decimal:** precision-independent negative-scale bound in cast parsing ([d3871dc](https://github.com/maltzsama/urutau/commit/d3871dc211d7655960a5616cc115e66e0bc99f2e))
+* **decimal:** support negative-scale decimal columns end-to-end ([a8535d9](https://github.com/maltzsama/urutau/commit/a8535d958f444ef3eaaf6d58c13dfd764cc801e8))
+* **decimal:** support negative-scale decimal columns end-to-end ([fee2c1c](https://github.com/maltzsama/urutau/commit/fee2c1c6975b0538fea86cf906767f683725014b))
+* **transport:** bound decimal precision/scale before int32 cast ([0cd7534](https://github.com/maltzsama/urutau/commit/0cd753458b84bdd396007e61dd823fdded3ca235))
+* **transport:** make decimal scale bound a constant (CodeQL) ([c2c7756](https://github.com/maltzsama/urutau/commit/c2c775609419a7c6e7a3f951a39a7982e3de6f05))
+* **transport:** make decimal scale upper bound a constant ([9ea982f](https://github.com/maltzsama/urutau/commit/9ea982fe6a88efa69db1e5b5900f1355d886449c))
+
 ## [0.6.0](https://github.com/maltzsama/urutau/compare/v0.5.0...v0.6.0) (2026-10-18)
 
 
