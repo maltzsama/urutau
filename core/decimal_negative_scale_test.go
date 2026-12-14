@@ -118,8 +118,15 @@ func TestParseCastTargetNegativeScale(t *testing.T) {
 	if tgt.Type.Kind != KindDecimal || tgt.Type.Precision != 5 || tgt.Type.Scale != -2 {
 		t.Errorf("ParseCastTarget(decimal(5,-2)) = %+v, want decimal(5,-2)", tgt.Type)
 	}
-	if _, err := ParseCastTarget("decimal(5,-6)"); err == nil {
-		t.Error("ParseCastTarget(decimal(5,-6)) should error (scale < -precision)")
+	// A negative scale whose magnitude exceeds precision is still valid
+	// (PostgreSQL NUMERIC(2,-3) rounds to thousands).
+	if tgt, err := ParseCastTarget("decimal(2,-3)"); err != nil {
+		t.Errorf("ParseCastTarget(decimal(2,-3)): %v", err)
+	} else if tgt.Type.Scale != -3 {
+		t.Errorf("ParseCastTarget(decimal(2,-3)) scale = %d, want -3", tgt.Type.Scale)
+	}
+	if _, err := ParseCastTarget("decimal(5,-39)"); err == nil {
+		t.Error("ParseCastTarget(decimal(5,-39)) should error (scale < -38)")
 	}
 	if _, err := ParseCastTarget("decimal(4,10)"); err == nil {
 		t.Error("ParseCastTarget(decimal(4,10)) should error (scale > precision)")
