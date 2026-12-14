@@ -60,7 +60,11 @@ func chBaseType(ct core.ColumnType) (string, error) {
 	case core.KindUUID:
 		return "UUID", nil
 	case core.KindDecimal:
-		return fmt.Sprintf("Decimal(%d, %d)", ct.Precision, ct.Scale), nil
+		// ClickHouse Decimal(P, S) requires 0 <= S <= P, so a negative scale
+		// is mapped to its scale-0 equivalent (the value text is already the
+		// full, scaled value).
+		p, s := core.NormalizeDecimalScale(ct.Precision, ct.Scale)
+		return fmt.Sprintf("Decimal(%d, %d)", p, s), nil
 	case core.KindList:
 		if ct.Elem == nil {
 			return "", fmt.Errorf("list requires an element type")

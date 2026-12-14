@@ -133,7 +133,15 @@ func mapCanonicalType(t core.ColumnType) (iceberg.Type, error) {
 		if t.Precision <= 0 {
 			return nil, fmt.Errorf("decimal requires precision > 0")
 		}
-		return iceberg.DecimalTypeOf(t.Precision, t.Scale), nil
+		// Iceberg decimal requires a non-negative scale, so a negative scale
+		// is mapped to its scale-0 equivalent (the value text is already the
+		// full, scaled value). DecimalTypeOf panics on an out-of-range
+		// precision, so check the normalized precision first.
+		p, s := core.NormalizeDecimalScale(t.Precision, t.Scale)
+		if p > 38 {
+			return nil, fmt.Errorf("decimal precision %d exceeds 38 after normalizing negative scale", p)
+		}
+		return iceberg.DecimalTypeOf(p, s), nil
 	case core.KindString, core.KindJSON:
 		return iceberg.PrimitiveTypes.String, nil
 	case core.KindBinary:

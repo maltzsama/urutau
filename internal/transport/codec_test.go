@@ -208,6 +208,60 @@ func TestCodecDecimal(t *testing.T) {
 	t.Logf("decimal value: %v (%T)", got[0].After["price"], got[0].After["price"])
 }
 
+// A negative-scale decimal round-trips through Arrow: the schema carries
+// scale -2, and the value encoder (AppendValueFromString -> decimal.FromString)
+// divides by 10^2 to store the unscaled integer, which ToString renders back
+// as the full value.
+func TestCodecNegativeScaleDecimal(t *testing.T) {
+	schema := core.Schema{
+		Columns: []core.Column{
+			{Name: "amount", Type: core.ColumnType{Kind: core.KindDecimal, Precision: 5, Scale: -2}},
+		},
+		PrimaryKey: []string{},
+	}
+
+	rows := []rowchange.Change{
+		{
+			Op: rowchange.OpInsert, Table: "t",
+			After:    map[string]any{"amount": "1234500"},
+			Position: "p1",
+		},
+	}
+	meta := &pb.BatchMeta{Table: "t", LowPos: "p1", HighPos: "p1"}
+
+	body, _, err := EncodeBatch(rows, schema, meta, nil)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+
+	r, err := ipc.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("ipc reader: %v", err)
+	}
+	defer r.Release()
+	rec, err := r.Read()
+	if err != nil {
+		t.Fatalf("ipc read: %v", err)
+	}
+	defer rec.Release()
+
+	col := rec.Column(0).(*array.Decimal128)
+	if got := col.DataType().(*arrow.Decimal128Type).Scale; got != -2 {
+		t.Fatalf("arrow scale = %d, want -2", got)
+	}
+	if got := col.Value(0).ToString(-2); got != "1234500" {
+		t.Fatalf("arrow value = %q, want %q", got, "1234500")
+	}
+
+	got, err := DecodeBatch(rec, "t", schema.PrimaryKey)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if v, ok := got[0].After["amount"].(string); !ok || v != "1234500" {
+		t.Fatalf("decoded amount = %v (%T), want string \"1234500\"", got[0].After["amount"], got[0].After["amount"])
+	}
+}
+
 func TestCodecDeleteKeyOnly(t *testing.T) {
 	// A delete may carry no row image — only the key (how the MySQL binlog
 	// decoder emits deletes). The key values must still travel so the

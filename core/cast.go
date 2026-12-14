@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -126,8 +125,11 @@ func parseDecimalArgs(args string) (precision, scale int, err error) {
 		return 0, 0, fmt.Errorf("core: decimal cast precision %q invalid", p)
 	}
 	scale, err = strconv.Atoi(strings.TrimSpace(s))
-	if err != nil || scale < 0 {
+	if err != nil {
 		return 0, 0, fmt.Errorf("core: decimal cast scale %q invalid", s)
+	}
+	if scale < -38 || scale > 38 {
+		return 0, 0, fmt.Errorf("core: decimal cast scale %d out of range (-38..38)", scale)
 	}
 	if scale > precision {
 		return 0, 0, fmt.Errorf("core: decimal cast scale %d exceeds precision %d", scale, precision)
@@ -536,135 +538,6 @@ func castToFloat64(v any) (any, error) {
 		return f, nil
 	}
 	return nil, fmt.Errorf("core: cannot cast %T to float64", v)
-}
-
-// castToDecimal renders an integral or float value as decimal text with the
-// target precision and scale. Non-finite floats are rejected (NaN/±Inf have
-// no decimal text). Every rendered value is checked against the declared
-// precision — an overflow is an error, not silent truncation. A string
-// passthrough (only reachable via the KindUnknown bypass) is validated the
-// same way.
-func castToDecimal(v any, precision, scale int) (any, error) {
-	switch t := v.(type) {
-	case nil:
-		return nil, nil
-	case int:
-		return decimalChecked(big.NewInt(int64(t)), precision, scale)
-	case int32:
-		return decimalChecked(big.NewInt(int64(t)), precision, scale)
-	case int64:
-		return decimalChecked(big.NewInt(t), precision, scale)
-	case float32:
-		if err := checkFinite(float64(t)); err != nil {
-			return nil, err
-		}
-		return floatTextChecked(float64(t), precision, scale)
-	case float64:
-		if err := checkFinite(t); err != nil {
-			return nil, err
-		}
-		return floatTextChecked(t, precision, scale)
-	case string:
-		if err := checkDecimalText(t, precision, scale); err != nil {
-			return nil, err
-		}
-		return t, nil
-	}
-	if u, ok := asUnsigned(v); ok {
-		return decimalChecked(new(big.Int).SetUint64(u), precision, scale)
-	}
-	return nil, fmt.Errorf("core: cannot cast %T to decimal", v)
-}
-
-// checkFinite rejects NaN and ±Inf, which have no decimal text.
-func checkFinite(f float64) error {
-	if math.IsNaN(f) || math.IsInf(f, 0) {
-		return fmt.Errorf("core: cannot cast non-finite float %v to decimal", f)
-	}
-	return nil
-}
-
-// decimalChecked renders an integral value and validates it against the
-// declared precision/scale.
-func decimalChecked(n *big.Int, precision, scale int) (string, error) {
-	s := decimalText(n, scale)
-	if err := checkDecimalText(s, precision, scale); err != nil {
-		return "", err
-	}
-	return s, nil
-}
-
-// floatTextChecked renders a float value and validates it against the
-// declared precision/scale.
-func floatTextChecked(f float64, precision, scale int) (string, error) {
-	s := decimalFloatText(f, scale)
-	if err := checkDecimalText(s, precision, scale); err != nil {
-		return "", err
-	}
-	return s, nil
-}
-
-// decimalTextRe matches a decimal literal: optional sign, integer digits,
-// optional fraction.
-var decimalTextRe = regexp.MustCompile(`^[+-]?\d+(?:\.\d+)?$`)
-
-// checkDecimalText validates a decimal text against precision and scale: at
-// most (precision - scale) integer digits and at most scale fraction digits.
-// Non-numeric text and overflow are errors.
-func checkDecimalText(s string, precision, scale int) error {
-	if !decimalTextRe.MatchString(s) {
-		return fmt.Errorf("core: %q is not a valid decimal text", s)
-	}
-	body := s
-	if body[0] == '+' || body[0] == '-' {
-		body = body[1:]
-	}
-	intPart := body
-	fracPart := ""
-	if i := strings.IndexByte(body, '.'); i >= 0 {
-		intPart, fracPart = body[:i], body[i+1:]
-	}
-	if len(fracPart) > scale {
-		return fmt.Errorf("core: %q has %d fraction digits, decimal scale is %d", s, len(fracPart), scale)
-	}
-	if len(intPart) > precision-scale {
-		return fmt.Errorf("core: %q exceeds decimal precision %d (scale %d)", s, precision, scale)
-	}
-	return nil
-}
-
-func decimalText(n *big.Int, scale int) string {
-	neg := n.Sign() < 0
-	if neg {
-		n = new(big.Int).Neg(n)
-	}
-	s := n.String()
-	if scale == 0 {
-		if neg {
-			return "-" + s
-		}
-		return s
-	}
-	for len(s) <= scale {
-		s = "0" + s
-	}
-	intPart, frac := s[:len(s)-scale], s[len(s)-scale:]
-	if neg {
-		return "-" + intPart + "." + frac
-	}
-	return intPart + "." + frac
-}
-
-// decimalFloatText renders a float at the target scale. FormatFloat with an
-// explicit scale rounds to that many fraction digits — the target's declared
-// scale is authoritative, so this is the intended quantization, not silent
-// truncation. The caller validates the rounded text against the precision
-// afterwards, so an overflow is still an error.
-func decimalFloatText(f float64, scale int) string {
-	if scale == 0 {
-		return strconv.FormatFloat(f, 'f', 0, 64)
-	}
-	return strconv.FormatFloat(f, 'f', scale, 64)
 }
 
 var uuidRe = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
