@@ -39,8 +39,27 @@ func TestFromCanonicalRoundTrip(t *testing.T) {
 	}
 }
 
-// TestUnmappableIsHardError asserts no silent coercion: a canonical kind the
-// sink does not support is an error, not a string fallback.
+// TestMapCanonicalNegativeDecimalScale maps a negative-scale decimal to its
+// scale-0 equivalent, and rejects one whose normalized precision exceeds the
+// Decimal128 cap.
+func TestMapCanonicalNegativeDecimalScale(t *testing.T) {
+	got, err := mapCanonicalType(core.ColumnType{Kind: core.KindDecimal, Precision: 5, Scale: -2})
+	if err != nil {
+		t.Fatalf("mapCanonicalType(decimal(5,-2)): %v", err)
+	}
+	d, ok := got.(iceberg.DecimalType)
+	if !ok {
+		t.Fatalf("mapCanonicalType(decimal(5,-2)) = %T, want iceberg.DecimalType", got)
+	}
+	if d.Precision() != 7 || d.Scale() != 0 {
+		t.Errorf("mapCanonicalType(decimal(5,-2)) = decimal(%d,%d), want decimal(7,0)", d.Precision(), d.Scale())
+	}
+
+	if _, err := mapCanonicalType(core.ColumnType{Kind: core.KindDecimal, Precision: 30, Scale: -10}); err == nil {
+		t.Error("decimal(30,-10) normalizes to precision 40 > 38, want error")
+	}
+}
+
 func TestUnmappableIsHardError(t *testing.T) {
 	cs := core.Schema{
 		Columns: []core.Column{{Name: "x", Type: core.ColumnType{Kind: core.KindUnknown}}},

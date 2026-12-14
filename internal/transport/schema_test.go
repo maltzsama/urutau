@@ -30,6 +30,8 @@ func TestKindToArrow(t *testing.T) {
 		{"timestamptz", core.ColumnType{Kind: core.KindTimestampTZ}, &arrow.TimestampType{Unit: arrow.Microsecond, TimeZone: "UTC"}, false},
 		{"uuid", core.ColumnType{Kind: core.KindUUID}, &arrow.FixedSizeBinaryType{ByteWidth: 16}, false},
 		{"decimal", core.ColumnType{Kind: core.KindDecimal, Precision: 10, Scale: 2}, &arrow.Decimal128Type{Precision: 10, Scale: 2}, false},
+		{"decimal negative scale", core.ColumnType{Kind: core.KindDecimal, Precision: 5, Scale: -2}, &arrow.Decimal128Type{Precision: 5, Scale: -2}, false},
+		{"decimal scale below negative precision", core.ColumnType{Kind: core.KindDecimal, Precision: 5, Scale: -6}, nil, true},
 		{"decimal no precision", core.ColumnType{Kind: core.KindDecimal}, nil, true},
 		{"fixed binary", core.ColumnType{Kind: core.KindFixedBinary, FixedSize: 16}, &arrow.FixedSizeBinaryType{ByteWidth: 16}, false},
 		{"fixed no size", core.ColumnType{Kind: core.KindFixedBinary}, nil, true},
@@ -58,6 +60,14 @@ func TestKindToArrow(t *testing.T) {
 			}
 			if got.ID() != tt.want.ID() {
 				t.Errorf("KindToArrow(%+v) = %v, want %v", tt.ct, got, tt.want)
+			}
+			// A Decimal128 with a wrong precision or scale still has the same
+			// ID, so compare those explicitly.
+			if dg, ok := got.(*arrow.Decimal128Type); ok {
+				dw := tt.want.(*arrow.Decimal128Type)
+				if dg.Precision != dw.Precision || dg.Scale != dw.Scale {
+					t.Errorf("KindToArrow(%+v) = decimal(%d,%d), want decimal(%d,%d)", tt.ct, dg.Precision, dg.Scale, dw.Precision, dw.Scale)
+				}
 			}
 		})
 	}

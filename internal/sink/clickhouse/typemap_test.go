@@ -138,6 +138,7 @@ func TestCHTypeMapping(t *testing.T) {
 		{core.ColumnType{Kind: core.KindTimestampTZ}, "DateTime64(6, 'UTC')", false},
 		{core.ColumnType{Kind: core.KindUUID}, "UUID", false},
 		{core.ColumnType{Kind: core.KindDecimal, Precision: 20, Scale: 4}, "Decimal(20, 4)", false},
+		{core.ColumnType{Kind: core.KindDecimal, Precision: 5, Scale: -2}, "Decimal(7, 0)", false},
 		{core.ColumnType{Kind: core.KindUnknown}, "", true},
 		// Nested types are now supported.
 		{core.ColumnType{Kind: core.KindList, Elem: &core.ColumnType{Kind: core.KindString}}, "Array(String)", false},

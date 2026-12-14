@@ -624,8 +624,19 @@ func checkDecimalText(s string, precision, scale int) error {
 	if i := strings.IndexByte(body, '.'); i >= 0 {
 		intPart, fracPart = body[:i], body[i+1:]
 	}
-	if len(fracPart) > scale {
-		return fmt.Errorf("core: %q has %d fraction digits, decimal scale is %d", s, len(fracPart), scale)
+	if scale >= 0 {
+		if len(fracPart) > scale {
+			return fmt.Errorf("core: %q has %d fraction digits, decimal scale is %d", s, len(fracPart), scale)
+		}
+	} else {
+		// A negative scale means the value is a whole multiple of 10^-scale:
+		// no fraction, and the last -scale integer digits must be zero.
+		if len(fracPart) > 0 {
+			return fmt.Errorf("core: %q has fraction digits, decimal scale is %d", s, scale)
+		}
+		if !multipleOfPow10(intPart, -scale) {
+			return fmt.Errorf("core: %q is not a multiple of 10^%d (scale %d)", s, -scale, scale)
+		}
 	}
 	if len(intPart) > precision-scale {
 		return fmt.Errorf("core: %q exceeds decimal precision %d (scale %d)", s, precision, scale)
@@ -633,26 +644,49 @@ func checkDecimalText(s string, precision, scale int) error {
 	return nil
 }
 
+// multipleOfPow10 reports whether n (a non-negative decimal integer with no
+// sign or fraction) is a whole multiple of 10^z. Zero is a multiple of every
+// power of ten.
+func multipleOfPow10(n string, z int) bool {
+	if n == "0" {
+		return true
+	}
+	if len(n) < z {
+		return false
+	}
+	for i := len(n) - z; i < len(n); i++ {
+		if n[i] != '0' {
+			return false
+		}
+	}
+	return true
+}
+
 func decimalText(n *big.Int, scale int) string {
+	if n.Sign() == 0 {
+		return "0"
+	}
 	neg := n.Sign() < 0
 	if neg {
 		n = new(big.Int).Neg(n)
 	}
 	s := n.String()
-	if scale == 0 {
-		if neg {
-			return "-" + s
+	switch {
+	case scale < 0:
+		// A negative scale rounds the stored value to a power of ten: the
+		// text is the unscaled digits followed by -scale trailing zeros.
+		s += strings.Repeat("0", -scale)
+	case scale > 0:
+		for len(s) <= scale {
+			s = "0" + s
 		}
-		return s
+		intPart, frac := s[:len(s)-scale], s[len(s)-scale:]
+		s = intPart + "." + frac
 	}
-	for len(s) <= scale {
-		s = "0" + s
-	}
-	intPart, frac := s[:len(s)-scale], s[len(s)-scale:]
 	if neg {
-		return "-" + intPart + "." + frac
+		return "-" + s
 	}
-	return intPart + "." + frac
+	return s
 }
 
 // decimalFloatText renders a float at the target scale. FormatFloat with an
@@ -661,10 +695,25 @@ func decimalText(n *big.Int, scale int) string {
 // truncation. The caller validates the rounded text against the precision
 // afterwards, so an overflow is still an error.
 func decimalFloatText(f float64, scale int) string {
-	if scale == 0 {
-		return strconv.FormatFloat(f, 'f', 0, 64)
+	if scale < 0 {
+		// A negative scale rounds to a power of ten: quantize to 10^-scale
+		// and render the whole result with no fraction digits.
+		p := math.Pow10(-scale)
+		return strconv.FormatFloat(math.Round(f/p)*p, 'f', 0, 64)
 	}
 	return strconv.FormatFloat(f, 'f', scale, 64)
+}
+
+// NormalizeDecimalScale returns the scale-0 form of a decimal type when its
+// scale is negative: NUMERIC(P, -S) stores values rounded to 10^S, so the
+// same value written at scale 0 carries P+S digits. Sinks whose decimal type
+// accepts only a non-negative scale (ClickHouse, Iceberg) map through this;
+// the canonical value text is already the full, scaled value.
+func NormalizeDecimalScale(precision, scale int) (int, int) {
+	if scale < 0 {
+		return precision - scale, 0
+	}
+	return precision, scale
 }
 
 var uuidRe = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
