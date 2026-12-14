@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.2](https://github.com/maltzsama/urutau/compare/v0.6.1...v0.6.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **columnar:** reject null __op values instead of silently dropping the row ([113089f](https://github.com/maltzsama/urutau/commit/113089fbd27d34109f0c25d2a48dde4ec620f1eb))
+* **release:** surface docs, chore, refactor, perf and test in the changelog ([46d0506](https://github.com/maltzsama/urutau/commit/46d050624f6e59cc70cb421844841bd033527efa))
+* **release:** surface docs, chore, refactor, perf and test in the changelog ([45adad1](https://github.com/maltzsama/urutau/commit/45adad120025bfc386dd3a7ffe1e6b50308ebb71))
+
 ## [0.6.1](https://github.com/maltzsama/urutau/compare/v0.6.0...v0.6.1) (2026-12-14)
 
 
