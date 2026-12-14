@@ -174,13 +174,13 @@ func kindToArrowScalar(ct core.ColumnType) (arrow.DataType, error) {
 		// arrive as architecture-sized ints (strconv.Atoi), so bound them
 		// before the narrowing int32 cast. A negative scale is valid (it
 		// rounds the value to a power of ten, PostgreSQL NUMERIC(p,-s)) and
-		// Arrow carries it as-is, so the lower bound is -precision rather than
-		// zero; the value path (core decimalText/checkDecimalText) supports it.
+		// Arrow carries any scale in [-38, 38] regardless of precision, so the
+		// lower bound is a fixed -38 rather than -precision.
 		if ct.Precision <= 0 || ct.Precision > 38 {
 			return nil, fmt.Errorf("decimal precision %d out of range (1..38)", ct.Precision)
 		}
-		if ct.Scale < -ct.Precision || ct.Scale > 38 {
-			return nil, fmt.Errorf("decimal scale %d out of range (%d..38)", ct.Scale, -ct.Precision)
+		if ct.Scale < -38 || ct.Scale > 38 {
+			return nil, fmt.Errorf("decimal scale %d out of range (-38..38)", ct.Scale)
 		}
 		if ct.Scale > ct.Precision {
 			return nil, fmt.Errorf("decimal scale %d exceeds precision %d", ct.Scale, ct.Precision)

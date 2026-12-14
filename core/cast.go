@@ -703,12 +703,33 @@ func decimalText(n *big.Int, scale int) string {
 // afterwards, so an overflow is still an error.
 func decimalFloatText(f float64, scale int) string {
 	if scale < 0 {
-		// A negative scale rounds to a power of ten: quantize to 10^-scale
-		// and render the whole result with no fraction digits.
-		p := math.Pow10(-scale)
-		return strconv.FormatFloat(math.Round(f/p)*p, 'f', 0, 64)
+		// A negative scale rounds to a power of ten. Quantize with exact
+		// big.Rat arithmetic: float64 division/multiplication loses the exact
+		// multiple for magnitudes near or above 2^53, which would then fail
+		// checkDecimalText's multiple-of-10^-scale check.
+		r := new(big.Rat).SetFloat64(f)
+		pow := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(-scale)), nil)
+		q := new(big.Rat).Quo(r, new(big.Rat).SetInt(pow))
+		return new(big.Int).Mul(roundRatToInt(q), pow).String()
 	}
 	return strconv.FormatFloat(f, 'f', scale, 64)
+}
+
+// roundRatToInt rounds q to the nearest integer, ties away from zero
+// (matching math.Round's half-away-from-zero), with exact arithmetic.
+func roundRatToInt(q *big.Rat) *big.Int {
+	div := new(big.Int).Quo(q.Num(), q.Denom())
+	rem := new(big.Int).Rem(q.Num(), q.Denom())
+	twice := new(big.Int).Abs(rem)
+	twice.Lsh(twice, 1) // 2*|rem|
+	if twice.Cmp(q.Denom()) >= 0 {
+		if q.Sign() >= 0 {
+			div.Add(div, big.NewInt(1))
+		} else {
+			div.Sub(div, big.NewInt(1))
+		}
+	}
+	return div
 }
 
 // NormalizeDecimalScale returns the scale-0 form of a decimal type when its

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"math/big"
 	"testing"
 )
@@ -142,6 +143,21 @@ func TestCheckDecimalTextLeadingZeroZero(t *testing.T) {
 	for _, s := range []string{"00", "000"} {
 		if err := checkDecimalText(s, 5, -3); err != nil {
 			t.Errorf("checkDecimalText(%q, 5, -3) = %v, want nil", s, err)
+		}
+	}
+}
+
+// Large floats quantize exactly: float64 arithmetic above 2^53 would lose the
+// exact multiple of 10^-scale and make checkDecimalText reject the result.
+func TestCastToDecimalNegativeScaleLargeFloat(t *testing.T) {
+	for _, f := range []float64{1e16, math.Nextafter(1e16, math.Inf(1)), 1e18, math.Nextafter(1e18, math.Inf(1))} {
+		got, err := castToDecimal(f, 20, -2)
+		if err != nil {
+			t.Fatalf("castToDecimal(%v, 20, -2): %v", f, err)
+		}
+		s := got.(string)
+		if len(s) < 2 || s[len(s)-2:] != "00" {
+			t.Fatalf("castToDecimal(%v, 20, -2) = %q, not a multiple of 100", f, s)
 		}
 	}
 }
