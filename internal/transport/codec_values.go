@@ -400,7 +400,7 @@ func readTypedValue(col arrow.Array, ct core.ColumnType, i int) (any, error) {
 		return castErr()
 	case core.KindDecimal:
 		if a, ok := col.(*array.Decimal128); ok {
-			return a.ValueStr(i), nil // canonical text form
+			return a.Value(i).ToString(a.DataType().(*arrow.Decimal128Type).Scale), nil // exact canonical text; ValueStr's 'g' format breaks negative scale
 		}
 		return castErr()
 	case core.KindString, core.KindJSON:

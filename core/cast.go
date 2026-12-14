@@ -126,11 +126,11 @@ func parseDecimalArgs(args string) (precision, scale int, err error) {
 		return 0, 0, fmt.Errorf("core: decimal cast precision %q invalid", p)
 	}
 	scale, err = strconv.Atoi(strings.TrimSpace(s))
-	if err != nil || scale < 0 {
+	if err != nil {
 		return 0, 0, fmt.Errorf("core: decimal cast scale %q invalid", s)
 	}
-	if scale > precision {
-		return 0, 0, fmt.Errorf("core: decimal cast scale %d exceeds precision %d", scale, precision)
+	if scale > precision || scale < -precision {
+		return 0, 0, fmt.Errorf("core: decimal cast scale %d out of range (-%d..%d)", scale, precision, precision)
 	}
 	return precision, scale, nil
 }
@@ -648,7 +648,14 @@ func checkDecimalText(s string, precision, scale int) error {
 // sign or fraction) is a whole multiple of 10^z. Zero is a multiple of every
 // power of ten.
 func multipleOfPow10(n string, z int) bool {
-	if n == "0" {
+	allZero := true
+	for i := 0; i < len(n); i++ {
+		if n[i] != '0' {
+			allZero = false
+			break
+		}
+	}
+	if allZero {
 		return true
 	}
 	if len(n) < z {
@@ -663,9 +670,6 @@ func multipleOfPow10(n string, z int) bool {
 }
 
 func decimalText(n *big.Int, scale int) string {
-	if n.Sign() == 0 {
-		return "0"
-	}
 	neg := n.Sign() < 0
 	if neg {
 		n = new(big.Int).Neg(n)
@@ -675,7 +679,10 @@ func decimalText(n *big.Int, scale int) string {
 	case scale < 0:
 		// A negative scale rounds the stored value to a power of ten: the
 		// text is the unscaled digits followed by -scale trailing zeros.
-		s += strings.Repeat("0", -scale)
+		// Zero stays "0" (no trailing zeros).
+		if s != "0" {
+			s += strings.Repeat("0", -scale)
+		}
 	case scale > 0:
 		for len(s) <= scale {
 			s = "0" + s

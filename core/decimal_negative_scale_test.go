@@ -108,3 +108,40 @@ func TestNormalizeDecimalScale(t *testing.T) {
 		})
 	}
 }
+
+func TestParseCastTargetNegativeScale(t *testing.T) {
+	tgt, err := ParseCastTarget("decimal(5,-2)")
+	if err != nil {
+		t.Fatalf("ParseCastTarget(decimal(5,-2)): %v", err)
+	}
+	if tgt.Type.Kind != KindDecimal || tgt.Type.Precision != 5 || tgt.Type.Scale != -2 {
+		t.Errorf("ParseCastTarget(decimal(5,-2)) = %+v, want decimal(5,-2)", tgt.Type)
+	}
+	if _, err := ParseCastTarget("decimal(5,-6)"); err == nil {
+		t.Error("ParseCastTarget(decimal(5,-6)) should error (scale < -precision)")
+	}
+	if _, err := ParseCastTarget("decimal(4,10)"); err == nil {
+		t.Error("ParseCastTarget(decimal(4,10)) should error (scale > precision)")
+	}
+}
+
+// Zero must keep its positive-scale fraction text ("0.00"), and stay "0" at a
+// negative scale (no trailing zeros).
+func TestDecimalTextZeroScale(t *testing.T) {
+	if got := decimalText(big.NewInt(0), 2); got != "0.00" {
+		t.Errorf("decimalText(0, 2) = %q, want %q", got, "0.00")
+	}
+	if got := decimalText(big.NewInt(0), -2); got != "0" {
+		t.Errorf("decimalText(0, -2) = %q, want %q", got, "0")
+	}
+}
+
+// A zero rendered with leading zeros is still zero, and thus a multiple of
+// every power of ten.
+func TestCheckDecimalTextLeadingZeroZero(t *testing.T) {
+	for _, s := range []string{"00", "000"} {
+		if err := checkDecimalText(s, 5, -3); err != nil {
+			t.Errorf("checkDecimalText(%q, 5, -3) = %v, want nil", s, err)
+		}
+	}
+}
