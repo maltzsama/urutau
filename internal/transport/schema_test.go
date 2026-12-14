@@ -30,6 +30,8 @@ func TestKindToArrow(t *testing.T) {
 		{"timestamptz", core.ColumnType{Kind: core.KindTimestampTZ}, &arrow.TimestampType{Unit: arrow.Microsecond, TimeZone: "UTC"}, false},
 		{"uuid", core.ColumnType{Kind: core.KindUUID}, &arrow.FixedSizeBinaryType{ByteWidth: 16}, false},
 		{"decimal", core.ColumnType{Kind: core.KindDecimal, Precision: 10, Scale: 2}, &arrow.Decimal128Type{Precision: 10, Scale: 2}, false},
+		{"decimal negative scale", core.ColumnType{Kind: core.KindDecimal, Precision: 5, Scale: -2}, &arrow.Decimal128Type{Precision: 5, Scale: -2}, false},
+		{"decimal scale below negative precision", core.ColumnType{Kind: core.KindDecimal, Precision: 5, Scale: -6}, nil, true},
 		{"decimal no precision", core.ColumnType{Kind: core.KindDecimal}, nil, true},
 		{"fixed binary", core.ColumnType{Kind: core.KindFixedBinary, FixedSize: 16}, &arrow.FixedSizeBinaryType{ByteWidth: 16}, false},
 		{"fixed no size", core.ColumnType{Kind: core.KindFixedBinary}, nil, true},

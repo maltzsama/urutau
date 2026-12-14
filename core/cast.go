@@ -624,8 +624,11 @@ func checkDecimalText(s string, precision, scale int) error {
 	if i := strings.IndexByte(body, '.'); i >= 0 {
 		intPart, fracPart = body[:i], body[i+1:]
 	}
-	if len(fracPart) > scale {
+	if scale > 0 && len(fracPart) > scale {
 		return fmt.Errorf("core: %q has %d fraction digits, decimal scale is %d", s, len(fracPart), scale)
+	}
+	if scale <= 0 && len(fracPart) > 0 {
+		return fmt.Errorf("core: %q has fraction digits, decimal scale is %d", s, scale)
 	}
 	if len(intPart) > precision-scale {
 		return fmt.Errorf("core: %q exceeds decimal precision %d (scale %d)", s, precision, scale)
@@ -640,6 +643,15 @@ func decimalText(n *big.Int, scale int) string {
 	}
 	s := n.String()
 	if scale == 0 {
+		if neg {
+			return "-" + s
+		}
+		return s
+	}
+	if scale < 0 {
+		// A negative scale rounds the stored value to a power of ten, so the
+		// text carries that many trailing zeros and no fraction.
+		s += strings.Repeat("0", -scale)
 		if neg {
 			return "-" + s
 		}
