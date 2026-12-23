@@ -127,10 +127,12 @@ func TestPostgresLargeTransactionSurvivesCrash(t *testing.T) {
 			// Holding the slot must not become holding it forever: with only
 			// one table written, the slot still advances.
 			t.Run("idle-table-does-not-hold-the-slot", func(t *testing.T) {
+				// A row the last transaction left in place.
+				alive := len(tc.faults)*1_000_000 + largeTxnRows - 1
 				start := confirmedLSN(t, source, slot)
 				deadline := time.Now().Add(3 * time.Minute)
 				for n := 0; ; n++ {
-					if _, err := source.Exec("UPDATE orders SET v = $1 WHERE id = 1", fmt.Sprintf("idle%d", n)); err != nil {
+					if _, err := source.Exec("UPDATE orders SET v = $1 WHERE id = $2", fmt.Sprintf("idle%d", n), alive); err != nil {
 						t.Fatalf("update: %v", err)
 					}
 					if now := confirmedLSN(t, source, slot); now.Compare(start) > 0 {
