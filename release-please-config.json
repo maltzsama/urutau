@@ -6,12 +6,13 @@
   "bump-minor-pre-major": true,
   "changelog-sections": [
     { "type": "feat", "section": "Features" },
+    { "type": "perf", "section": "Performance Improvements" },
     { "type": "fix", "section": "Bug Fixes" },
-    { "type": "chore", "section": "Miscellaneous" },
+    { "type": "revert", "section": "Reverts" },
     { "type": "docs", "section": "Documentation" },
-    { "type": "refactor", "section": "Miscellaneous" },
-    { "type": "perf", "section": "Miscellaneous" },
-    { "type": "test", "section": "Miscellaneous" }
+    { "type": "refactor", "section": "Code Refactoring" },
+    { "type": "test", "section": "Miscellaneous" },
+    { "type": "chore", "section": "Miscellaneous" }
   ],
   "packages": {
     ".": {
