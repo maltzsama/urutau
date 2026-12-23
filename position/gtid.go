@@ -192,7 +192,9 @@ func ParseGTID(s string) (*GTID, error) {
 				if pendingTag || !validTag(seg) {
 					return nil, fmt.Errorf("position: parse gtid %q: invalid tag %q", s, seg)
 				}
-				key, pendingTag = uuid+":"+seg, true
+				// MySQL's tags are case-insensitive, lowercase in their
+				// canonical form.
+				key, pendingTag = uuid+":"+strings.ToLower(seg), true
 				continue
 			}
 			iv, err := parseInterval(seg)
