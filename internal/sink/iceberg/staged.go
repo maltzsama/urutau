@@ -153,14 +153,22 @@ func (w *TableWriter) WriteStaged(ctx context.Context, b *dataplane.Batch) ([]by
 // writeDataFiles writes one projected record to parquet through the upstream
 // WriteRecords — the same path AppendTable uses, so file location, rolling by
 // target size, partition fanout and per-column stats are all honored — and
-// returns the resulting DataFiles without committing.
+// returns the resulting DataFiles without committing. The record stays the
+// caller's to release.
 func (w *TableWriter) writeDataFiles(ctx context.Context, tbl *table.Table, rec arrow.RecordBatch) ([]iceberg.DataFile, error) {
 	var files []iceberg.DataFile
 	opts := []table.WriteRecordOption{}
 	if w.targetFileSize > 0 {
 		opts = append(opts, table.WithTargetFileSize(w.targetFileSize))
 	}
-	for df, err := range table.WriteRecords(ctx, tbl, rec.Schema(), oneBatch(rec), opts...) {
+	// WriteRecords releases each batch it consumes, so the iterator retains the
+	// record as it hands it over. When the write fails before reading it,
+	// nothing is retained.
+	records := func(yield func(arrow.RecordBatch, error) bool) {
+		rec.Retain()
+		yield(rec, nil)
+	}
+	for df, err := range table.WriteRecords(ctx, tbl, rec.Schema(), records, opts...) {
 		if err != nil {
 			return nil, fmt.Errorf("iceberg: write records %v: %w", w.ident, err)
 		}

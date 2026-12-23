@@ -76,7 +76,7 @@ func setPositionProperty(txn *table.Transaction, props iceberg.Properties) {
 }
 
 // oneBatch adapts a single record batch to the iter.Seq2 shape expected by
-// the equality-delete writer.
+// the equality-delete writer, which leaves the record the caller's to release.
 func oneBatch(rec arrow.RecordBatch) iter.Seq2[arrow.RecordBatch, error] {
 	return func(yield func(arrow.RecordBatch, error) bool) {
 		yield(rec, nil)
