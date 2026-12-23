@@ -46,6 +46,9 @@ func TestEachTablesLastRecordCarriesTheTransactionPosition(t *testing.T) {
 
 	for i := 0; i < 2; i++ {
 		b := <-out
+		if b.TxnOpen != (i == 0) {
+			t.Errorf("%s: TxnOpen=%v, want it on every record but the transaction's last", b.Table, b.TxnOpen)
+		}
 		if got := lastPos(t, b); got != "u:1-9" {
 			t.Errorf("%s: position %q, want the transaction's u:1-9: the table holds all its rows of it", b.Table, got)
 		}
