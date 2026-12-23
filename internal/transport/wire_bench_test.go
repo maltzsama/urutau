@@ -123,12 +123,8 @@ func BenchmarkDecodeRecord(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		got, err := r.Read()
-		if err != nil {
+		if _, err := r.Read(); err != nil { // r owns the record
 			b.Fatal(err)
-		}
-		if got != nil {
-			got.Release()
 		}
 		r.Release()
 	}
