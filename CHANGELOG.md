@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.2](https://github.com/maltzsama/urutau/compare/v0.6.1...v0.6.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **columnar:** reject null __op values instead of silently dropping the row ([113089f](https://github.com/maltzsama/urutau/commit/113089fbd27d34109f0c25d2a48dde4ec620f1eb))
+* **release:** give perf, refactor and revert commits their own changelog sections ([1fba2fe](https://github.com/maltzsama/urutau/commit/1fba2fe035308c3602734d12a778b16289206445))
+* **release:** surface docs, chore, refactor, perf and test in the changelog ([46d0506](https://github.com/maltzsama/urutau/commit/46d050624f6e59cc70cb421844841bd033527efa))
+* **release:** surface docs, chore, refactor, perf and test in the changelog ([45adad1](https://github.com/maltzsama/urutau/commit/45adad120025bfc386dd3a7ffe1e6b50308ebb71))
+
+
+### Miscellaneous
+
+* **deps:** bump github.com/go-sql-driver/mysql from 1.10.1 to 1.11.0 ([c4bca7d](https://github.com/maltzsama/urutau/commit/c4bca7df071ae2c9bde0a9d96947d587daf0d4b6))
+* **deps:** bump github.com/go-sql-driver/mysql from 1.10.1 to 1.11.0 ([395fc04](https://github.com/maltzsama/urutau/commit/395fc04eb0799d5257f7e8fb00ade73723ae8f76))
+* **deps:** bump github.com/twmb/franz-go from 1.22.3 to 1.22.4 ([030c97b](https://github.com/maltzsama/urutau/commit/030c97b4996095c6da67d183652b360976e7c45b))
+* **deps:** bump github.com/twmb/franz-go from 1.22.3 to 1.22.4 ([af47565](https://github.com/maltzsama/urutau/commit/af4756542d82e31f68bedc1176098f420501a423))
+* **deps:** bump github.com/twmb/franz-go/pkg/kmsg ([87550d3](https://github.com/maltzsama/urutau/commit/87550d3450fab76f63d6ef296634070e3554ab6a))
+* **deps:** bump github.com/twmb/franz-go/pkg/kmsg from 1.15.2 to 1.15.3 ([057535b](https://github.com/maltzsama/urutau/commit/057535b8f0754dc9e1d6daa96216d4086ea3ce1d))
+* **deps:** bump golang.org/x/text from 0.44.0 to 0.45.0 ([7b6c694](https://github.com/maltzsama/urutau/commit/7b6c694575ad82850e6d56c4eaf7508dfe855d05))
+* **deps:** bump golang.org/x/text from 0.44.0 to 0.45.0 ([6724038](https://github.com/maltzsama/urutau/commit/67240384943a10acdf964410e6c154c132ab4b8f))
+* **deps:** bump the kubernetes group with 3 updates ([191db20](https://github.com/maltzsama/urutau/commit/191db20d06693edcd0145b5f04a9fcb83440219c))
+* **deps:** bump the kubernetes group with 3 updates ([152cb4b](https://github.com/maltzsama/urutau/commit/152cb4b95cbcbe2b7f80d6a94dda0f62e075386e))
+
 ## [0.6.1](https://github.com/maltzsama/urutau/compare/v0.6.0...v0.6.1) (2026-12-14)
 
 
