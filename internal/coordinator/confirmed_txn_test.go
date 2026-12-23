@@ -292,7 +292,11 @@ func TestARemovedWorkerDoesNotHoldTheConfirmedPosition(t *testing.T) {
 	c, _ := coordHarness()
 	// Another worker stays registered.
 	c.confirmed.Baseline("w1", position.MustLSN("0/10"))
-	c.index.Of("w0").Add(inflight.Batch{ID: 1, Table: "raw.orders", Arrival: dataplane.Arrival{First: 1, Last: 1, Safe: "0/10"}})
+	c.stream.Start("0/10")
+	b := &dataplane.Batch{Table: "raw.orders"}
+	c.stream.Arrive(b, "0/50")
+	c.index.Of("w0").Add(inflight.Batch{ID: 1, Table: "raw.orders", Arrival: b.Arrival})
+	c.stream.HandedOn("raw.orders", b.Arrival)
 	c.sent.Note("raw.orders", "0/50")
 	confirms(t, c, "0/10")
 	c.mu.Lock()

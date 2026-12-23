@@ -38,8 +38,9 @@ func (c *Coordinator) confirmedPosition() position.Position {
 	// read before the owing snapshot can never name a batch that snapshot
 	// missed.
 	dispatched := c.dispatchedPosition()
+	mark := c.stream.Mark() // before the search, for what arrives during it
 	if oldest := c.oldestOwed(); oldest.First != 0 {
-		return c.safePosition(oldest.Safe)
+		return c.safePosition(mark.Safe(oldest))
 	}
 	owing := c.workersOwing()
 	best, err := c.confirmed.Min(owing, dispatched)

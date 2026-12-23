@@ -47,6 +47,34 @@ func (s *Stream) Arrive(b *dataplane.Batch, pos string) {
 	}
 }
 
+// Mark is the stream at one moment: the last batch that had arrived, and the
+// position of the last transaction that had wholly arrived.
+type Mark struct {
+	last   uint64
+	closed string
+}
+
+// Mark returns where the stream is now. A search for the oldest batch not
+// durable takes it first (see Safe).
+func (s *Stream) Mark() Mark {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Mark{last: s.next, closed: s.closed}
+}
+
+// Safe returns the position confirmable when oldest is the oldest batch a
+// search begun at m found not durable, zero for none. The search looks in one
+// place after another while batches keep arriving, so it can miss one that
+// arrived after m and find a later one, stamped with the position of the one
+// it missed. A batch from after m therefore only says that every batch up to m
+// is durable.
+func (m Mark) Safe(oldest dataplane.Arrival) string {
+	if oldest.First == 0 || oldest.First > m.last {
+		return m.closed
+	}
+	return oldest.Safe
+}
+
 // HandedOn drops the batches of table that a, a sent batch, holds: every one
 // of them is now in the workers' in-flight windows.
 func (s *Stream) HandedOn(table string, a dataplane.Arrival) {
