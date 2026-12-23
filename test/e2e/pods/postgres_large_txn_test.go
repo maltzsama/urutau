@@ -230,6 +230,7 @@ type slotWatch struct {
 	stop    context.CancelFunc
 	done    chan struct{}
 	once    sync.Once
+	targets []string
 	samples []slotSample
 	broken  string // a sink position that does not parse
 }
@@ -245,7 +246,7 @@ type slotSample struct {
 func watchSlotBehindSinks(t *testing.T, source, trino *sql.DB, slot string, targets []string) *slotWatch {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &slotWatch{stop: cancel, done: make(chan struct{})}
+	w := &slotWatch{stop: cancel, done: make(chan struct{}), targets: targets}
 	go func() {
 		defer close(w.done)
 		for ctx.Err() == nil {
@@ -299,20 +300,22 @@ func (w *slotWatch) finish(t *testing.T, txn *position.LSN) {
 	if len(w.samples) == 0 {
 		t.Fatal("the slot was never compared with the sinks")
 	}
-	short := 0
+	short := map[string]int{} // per table, samples from before it had txn
 	for _, s := range w.samples {
 		if s.sink.Compare(txn) >= 0 {
 			continue
 		}
-		short++
+		short[s.target]++
 		if s.slot.Compare(txn) >= 0 {
 			t.Fatalf("slot at %s covers the transaction at %s, %s is committed only at %s", s.slot, txn, s.target, s.sink)
 		}
 	}
-	if short == 0 {
-		t.Fatalf("no sample of %d was taken before the transaction was committed everywhere", len(w.samples))
+	for _, target := range w.targets {
+		if short[target] == 0 {
+			t.Fatalf("none of the %d samples was taken before %s had the transaction: the slot was not checked against it", len(w.samples), target)
+		}
 	}
-	t.Logf("slot stayed short of the transaction at %s in the %d samples (of %d) taken before a table had it", txn, short, len(w.samples))
+	t.Logf("slot stayed short of the transaction at %s; samples from before each table had it: %v, of %d", txn, short, len(w.samples))
 }
 
 // sinkLSN is the position target is committed at.
