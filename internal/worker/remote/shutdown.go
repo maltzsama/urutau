@@ -16,6 +16,14 @@ var (
 	errShutdown    = errors.New("worker: shutdown signal received")
 )
 
+// pipelineFailed is the cause of a session the worker itself ended because a
+// table's pipeline failed. The coordinator is not lost: the process ends with
+// the pipeline's error instead of attaching again.
+type pipelineFailed struct{ err error }
+
+func (e pipelineFailed) Error() string { return "worker: pipeline failed: " + e.err.Error() }
+func (e pipelineFailed) Unwrap() error { return e.err }
+
 // workerShutdown drains and exits cleanly when the coordinator intended to
 // shut down (graceful EOF, shutdown signal, or the parent ctx cancelling);
 // on an anomalous channel death it aborts in-flight transactions instead —
@@ -23,6 +31,13 @@ var (
 // from a zombie's (design §5.5).
 func workerShutdown(cause error, pipeCancel context.CancelFunc, pipeCtx context.Context,
 	runErr <-chan error, ingest chan<- worker.Ingest, log *slog.Logger) error {
+
+	var failed pipelineFailed
+	if errors.As(cause, &failed) {
+		close(ingest)
+		log.Error("worker: pipeline failed, ending the session", "err", failed.err)
+		return failed.err
+	}
 
 	graceful := errors.Is(cause, errGracefulEOF) || errors.Is(cause, errShutdown) ||
 		errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded)
