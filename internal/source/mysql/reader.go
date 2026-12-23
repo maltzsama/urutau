@@ -592,8 +592,7 @@ func (r *Reader) closeTxn() error {
 			r.releasePending()
 			return err
 		}
-		hb.rec.Release()
-		hb.rec = rebuilt
+		hb.rec = rebuilt // WithPosition released the old record
 	}
 
 	pending := r.pending

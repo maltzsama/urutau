@@ -43,8 +43,7 @@ func (r *Reader) closeTxn(ctx context.Context, pos position.LSN) error {
 		r.releasePending()
 		return err
 	}
-	last.rec.Release()
-	last.rec = rebuilt
+	last.rec = rebuilt // WithPosition released the old record
 
 	pending := r.pending
 	r.pending = nil
