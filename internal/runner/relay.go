@@ -37,7 +37,7 @@ type relay struct {
 	flushReq chan chan struct{}
 	// onDeliver notes a batch's position as it is read from the source, so
 	// the runner can tell delivered (dispatched) from committed per table.
-	onDeliver func(table, pos string)
+	onDeliver func(table, pos string, txnOpen bool)
 
 	// gate is the shared DBLog window gate (design §3.1): while a chunk
 	// SELECT is in flight the table's live events are buffered and released
@@ -85,7 +85,7 @@ func (r *relay) sendWindowed(ctx context.Context, chunkID uint32, items []*datap
 	return nil
 }
 
-func newRelay(ingest chan<- worker.Ingest, window *worker.Worker, onDeliver func(table, pos string)) *relay {
+func newRelay(ingest chan<- worker.Ingest, window *worker.Worker, onDeliver func(table, pos string, txnOpen bool)) *relay {
 	r := &relay{
 		ingest:       ingest,
 		window:       window,
@@ -190,7 +190,7 @@ func (r *relay) deliverNote(b *dataplane.Batch) {
 	if err != nil {
 		return
 	}
-	r.onDeliver(b.Table, reader.Position(reader.NumRows()-1))
+	r.onDeliver(b.Table, reader.Position(reader.NumRows()-1), b.TxnOpen)
 }
 
 // drainGate writes the pending gate buffer to ingest, InWindow-tagged, and

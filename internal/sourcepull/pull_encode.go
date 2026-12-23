@@ -87,7 +87,8 @@ func (p *Puller) makeBatch() (*dataplane.Batch, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &dataplane.Batch{Table: table, Record: rec, Mode: dataplane.UpsertMode, Partial: partial}, nil
+	return &dataplane.Batch{Table: table, Record: rec, Mode: dataplane.UpsertMode, Partial: partial,
+		TxnOpen: continues && lastPos != ""}, nil
 }
 
 // EncodeChanges encodes one table's changes into a wire record against its

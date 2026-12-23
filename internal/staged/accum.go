@@ -96,7 +96,8 @@ func Concat(bs []*dataplane.Batch) (*dataplane.Batch, error) {
 	first := bs[0]
 	if len(bs) == 1 {
 		first.Record.Retain()
-		return &dataplane.Batch{Table: first.Table, Record: first.Record, Watermark: first.Watermark, Mode: first.Mode, Partial: first.Partial}, nil
+		return &dataplane.Batch{Table: first.Table, Record: first.Record, Watermark: first.Watermark, Mode: first.Mode,
+			Partial: first.Partial, TxnOpen: first.TxnOpen, Arrival: first.Arrival}, nil
 	}
 	schema := first.Record.Schema()
 	var rows int64
@@ -126,6 +127,10 @@ func Concat(bs []*dataplane.Batch) (*dataplane.Batch, error) {
 		col.Release()
 	}
 	last := bs[len(bs)-1]
-	// The merged batch ends where its last one does: partial when that one is.
-	return &dataplane.Batch{Table: first.Table, Record: rec, Watermark: last.Watermark, Mode: first.Mode, Partial: last.Partial}, nil
+	// The merged batch ends where its last one does, partial or open when that
+	// one is, and is as old as its first.
+	arrival := first.Arrival
+	arrival.Last = last.Arrival.Last
+	return &dataplane.Batch{Table: first.Table, Record: rec, Watermark: last.Watermark, Mode: first.Mode,
+		Partial: last.Partial, TxnOpen: last.TxnOpen, Arrival: arrival}, nil
 }

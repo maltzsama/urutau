@@ -109,6 +109,17 @@ type Batch struct {
 	// committed strictly beyond its position (#823).
 	Partial bool
 
+	// TxnOpen marks a batch that more batches of the same source transaction
+	// follow, for this table or another. Its position may already be the
+	// transaction's, but the source must not be told it is confirmed until
+	// the batch that ends the transaction has been handed on. A Partial batch
+	// is always TxnOpen.
+	TxnOpen bool
+
+	// Arrival is the engine's record of when the batch came from the source.
+	// Zero for a batch that did not come from the source's stream.
+	Arrival Arrival
+
 	// WindowLost marks the delivery of a snapshot window's cycle by a worker
 	// that never held the window: its rows went to a process that died. The
 	// cycle is owed its delivery, but the chunk was not done (#829).
@@ -157,4 +168,16 @@ func (b *Batch) WithRecord(rec arrow.RecordBatch) *Batch {
 	c := *b
 	c.Record = rec
 	return &c
+}
+
+// Arrival places a batch in the order the source's stream delivered its
+// batches. The confirmed position is held at Safe while any data of the batch
+// is not durable.
+type Arrival struct {
+	// First and Last number the oldest and the newest source batch held: they
+	// differ once consecutive batches of a table are concatenated.
+	First, Last uint64
+	// Safe is the position of the last transaction that had wholly arrived
+	// before the First batch, "" when there is none.
+	Safe string
 }

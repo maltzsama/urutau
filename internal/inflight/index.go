@@ -3,6 +3,7 @@ package inflight
 import (
 	"sync"
 
+	"github.com/maltzsama/urutau/dataplane"
 	"github.com/maltzsama/urutau/position"
 )
 
@@ -25,6 +26,14 @@ type Batch struct {
 	// position, so an ack at that position does not say it was committed:
 	// it leaves only once the table is acked strictly beyond it (#823).
 	Partial bool
+	// TxnOpen and Staged: popping the batch does not say the worker is durable
+	// through High, for more of its transaction was still to be sent
+	// (dataplane.Batch.TxnOpen), or its commit is a staged cycle's and not the
+	// worker's.
+	TxnOpen bool
+	Staged  bool
+	// Arrival is the source batch's place in the stream, zero for a marker.
+	Arrival dataplane.Arrival
 }
 
 // PositionIndex tracks each worker's unacked batches so an Ack can release
@@ -38,6 +47,9 @@ type PositionIndex struct {
 	runID string
 	dirty bool   // set on add/truncate; cleared by MarkClean
 	gen   uint64 // bumped on every mutation; MarkClean only clears its own gen
+	// durable is the High of the last batch popped from the head that is
+	// neither TxnOpen nor Staged.
+	durable position.Position
 }
 
 func NewPositionIndex(runID string) *PositionIndex {
@@ -57,6 +69,30 @@ func (p *PositionIndex) Add(b Batch) {
 	p.head = append(p.head, b)
 	p.dirty = true
 	p.gen++
+}
+
+// Durable returns the position the worker is durable through as far as its
+// window tells: that of the last batch to leave the head with its transaction
+// wholly sent, so no batch of any table sent before it is still in flight. Nil before the first one.
+func (p *PositionIndex) Durable() position.Position {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.durable
+}
+
+// Oldest returns the Arrival of the oldest source batch still in flight, zero
+// when none is. Batches are held in send order, which is not arrival order
+// after a gate or a pause, so all are looked at.
+func (p *PositionIndex) Oldest() dataplane.Arrival {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var oldest dataplane.Arrival
+	for _, h := range p.head {
+		if h.Arrival.First != 0 && (oldest.First == 0 || h.Arrival.First < oldest.First) {
+			oldest = h.Arrival
+		}
+	}
+	return oldest
 }
 
 // remove drops the entry for id if present and reports whether it was found:
@@ -163,6 +199,9 @@ func (p *PositionIndex) popCoveredLocked() (freed int64, freedOversized bool, po
 			freedOversized = true
 		}
 		popped = append(popped, h.ID)
+		if !h.TxnOpen && !h.Staged && h.High != nil {
+			p.durable = h.High
+		}
 		p.head = p.head[1:]
 		p.dirty = true
 		p.gen++

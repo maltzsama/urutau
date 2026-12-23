@@ -147,6 +147,7 @@ func (s *Cycles) commitLocked(h CommitHost, cy *Cycle) error {
 			h.Committed(cy, p)
 		}
 	}
+	s.settle(cy)
 	return nil
 }
 

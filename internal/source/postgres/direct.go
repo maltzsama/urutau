@@ -20,6 +20,9 @@ import (
 type heldRec struct {
 	target string
 	rec    arrow.RecordBatch
+	// partial: a later record of the transaction holds more rows of the
+	// same table (dataplane.Batch.Partial).
+	partial bool
 }
 
 // Direct columnar size ceilings, mirroring the MySQL path: a live transaction

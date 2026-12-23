@@ -66,6 +66,9 @@ func TestFirstTransactionAfterAResumeIsNotCovered(t *testing.T) {
 			}
 			for len(out) > 0 {
 				b := <-out
+				if last := len(out) == 0; b.TxnOpen == last {
+					t.Errorf("%s: TxnOpen=%v, want it on every record but the transaction's last", b.Table, b.TxnOpen)
+				}
 				if skippedOnResume(t, b, resume) {
 					t.Errorf("%s: %d rows of a new transaction pass for already committed", b.Table, b.Record.NumRows())
 				}
