@@ -48,17 +48,21 @@ type AckHost interface {
 	// ReleaseMarker takes a Closes marker out of worker's in-flight window.
 	ReleaseMarker(worker string, id uint64)
 	// Release takes out of worker's in-flight window every batch of table
-	// the commit at pos covers. It reports false when the worker has no
-	// window: unregistered on a rolled-back scale, it holds nothing.
-	Release(worker, table string, pos position.Position) bool
+	// the commit at pos covers, and returns the position through which the
+	// window has emptied from its head, nil when that says nothing new. It
+	// reports false when the worker has no window: unregistered on a
+	// rolled-back scale, it holds nothing.
+	Release(worker, table string, pos position.Position) (position.Position, bool)
 }
 
 // OnAck handles a worker's ack and reports what it did.
 //
 // On a table the worker commits itself the ack is evidence of a durable
-// commit: the covered batches are released and the position recorded, keyed
-// by worker, so a partitioned table's partitions each hold their own and the
-// minimum is the lagging one (WK-001 §2.2).
+// commit: the covered batches are released and the worker's position recorded,
+// so a partitioned table's partitions each hold their own and the minimum is
+// the lagging one (WK-001 §2.2). The position recorded is the one Release
+// returns, not the ack's: the table that committed says nothing of the
+// worker's other tables (#927).
 //
 // On a staged table the ack is evidence of nothing durable: the cycle is
 // committed from the worker's staged delivery, after which the coordinator
@@ -91,11 +95,12 @@ func (p *Positions) OnAck(h AckHost, worker string, ack Ack) (AckOutcome, error)
 	}
 	faultinject.At(faultinject.CoordinatorAckBeforeRecord,
 		"table", ack.Table, "worker", worker, "position", ack.Position)
-	if !h.Release(worker, ack.Table, pos) {
+	durable, ok := h.Release(worker, ack.Table, pos)
+	if !ok {
 		return AckNoWindow, nil
 	}
 	if !staged {
-		p.Record(worker, pos)
+		p.Record(worker, durable)
 	}
 	return AckCommitted, nil
 }

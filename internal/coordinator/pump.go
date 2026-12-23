@@ -8,6 +8,7 @@ import (
 
 	"github.com/maltzsama/urutau/dataplane"
 	"github.com/maltzsama/urutau/internal/eventlog"
+	"github.com/maltzsama/urutau/internal/transport"
 	"github.com/maltzsama/urutau/source"
 )
 
@@ -81,6 +82,9 @@ func (c *Coordinator) pump(ctx context.Context, out <-chan *dataplane.Batch) {
 			if c.metrics != nil {
 				c.metrics.EventsDecoded.Inc()
 			}
+			// Stamped before anything can hold the batch back: the
+			// confirmed position waits for it from here on.
+			c.arrive(b)
 			// A re-slice pauses this table so its drain can converge. The
 			// batch is BUFFERED (not routed, not counted by the drain) until
 			// the flip, then enqueued under the new layout — so no batch
@@ -119,6 +123,21 @@ func (c *Coordinator) pump(ctx context.Context, out <-chan *dataplane.Batch) {
 			return
 		}
 	}
+}
+
+// arrive records a source batch in the stream, in the order the reader gave
+// it.
+func (c *Coordinator) arrive(b *dataplane.Batch) {
+	if b.Record == nil || b.Record.NumRows() == 0 {
+		return
+	}
+	// A record whose position cannot be read ends the run when it is sent;
+	// here it only leaves the stream's closed position where it was.
+	var pos string
+	if reader, err := transport.NewBatchReader(b.Record, nil); err == nil {
+		pos = reader.Position(reader.NumRows() - 1)
+	}
+	c.stream.Arrive(b, pos)
 }
 
 // pumpFail surfaces a pump failure on the terminal plane: a pump death is a

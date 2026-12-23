@@ -308,5 +308,8 @@ func (c *Coordinator) phaseMaintenanceResumeBaseline(ctx context.Context, worker
 	for name := range c.workers {
 		c.confirmed.Baseline(name, resume)
 	}
+	if resume != nil {
+		c.stream.Start(resume.String())
+	}
 	return needsSnapshot, resume, nil
 }

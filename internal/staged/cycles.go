@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/maltzsama/urutau/core"
+	"github.com/maltzsama/urutau/dataplane"
 )
 
 // Cycle accumulates the deliveries of one binlog batch (WK-001 C5) for
@@ -33,7 +34,10 @@ type Cycle struct {
 	Window bool
 	// lost marks a window cycle one of its owners delivered for a window it
 	// never held (#829).
-	Lost    bool
+	Lost bool
+	// TxnOpen: more of the source transaction of the cycle's batch was still
+	// to be sent (dataplane.Batch.TxnOpen).
+	TxnOpen bool
 	State   string
 	Pending []uint32
 }
@@ -56,6 +60,10 @@ type Cycles struct {
 	// cycle of the table may commit: a later commit would advance the durable
 	// position past the failed cycle's rows, which were never written (#543).
 	poisoned map[string]bool
+	// uncommitted is the source batch of each stream cycle that is not durable
+	// yet, the one being committed included: its owners' windows empty on
+	// their acks, so nothing else holds the confirmed position for it.
+	uncommitted map[cycleKey]dataplane.Arrival
 }
 
 type cycleKey struct {
@@ -91,6 +99,53 @@ func (s *Cycles) IsPoisoned(table string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.poisoned[table]
+}
+
+// Hold records the source batch cycle (ref.Target, seq) commits, until that
+// commit is durable.
+func (s *Cycles) Hold(ref core.TableRef, seq uint64, a dataplane.Arrival, txnOpen bool) {
+	if s == nil || a.First == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := cycleKey{ref.Target, seq}
+	cy := s.open[k]
+	if cy == nil {
+		return
+	}
+	cy.TxnOpen = txnOpen
+	if s.uncommitted == nil {
+		s.uncommitted = map[cycleKey]dataplane.Arrival{}
+	}
+	s.uncommitted[k] = a
+}
+
+// Oldest returns the oldest source batch of a cycle not durable yet, zero when
+// there is none.
+func (s *Cycles) Oldest() dataplane.Arrival {
+	var oldest dataplane.Arrival
+	if s == nil {
+		return oldest
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, a := range s.uncommitted {
+		if oldest.First == 0 || a.First < oldest.First {
+			oldest = a
+		}
+	}
+	return oldest
+}
+
+// settle drops the hold of a cycle that is now durable.
+func (s *Cycles) settle(cy *Cycle) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.uncommitted, cycleKey{cy.Ref.Target, cy.Seq})
 }
 
 // Expect records that a delivery is expected from each of owners for
