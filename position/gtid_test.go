@@ -125,3 +125,72 @@ type offsetsPosition struct{}
 func (offsetsPosition) String() string         { return "" }
 func (offsetsPosition) Compare(Position) int   { return Incomparable }
 func (offsetsPosition) Contains(Position) bool { return false }
+
+// MySQL separates the intervals of one uuid with ":", the separator it also
+// uses for a tag. A set with a gap is not a tagged set.
+func TestParseGTIDWithGaps(t *testing.T) {
+	gapped := MustGTID(uuidA + ":1-5:7-9:11")
+	if got := gapped.String(); got != uuidA+":1-5:7-9:11" {
+		t.Fatalf("round trip = %q", got)
+	}
+	if full := MustGTID(uuidA + ":1-11"); !full.Contains(gapped) || full.Compare(gapped) <= 0 {
+		t.Fatalf("%s must contain %s", full, gapped)
+	}
+	if gapped.Contains(MustGTID(uuidA + ":6")) {
+		t.Fatal("a transaction in the gap is not in the set")
+	}
+}
+
+// The reader adds each streamed transaction to the set it booted from. The
+// result must equal the server's own set, and close the gap when the missing
+// transaction arrives.
+func TestGTIDAddToGappedSet(t *testing.T) {
+	g := MustGTID(uuidA + ":1-5:7-9")
+	g.Add(MustGTID(uuidA + ":10"))
+	if server := MustGTID(uuidA + ":1-5:7-10"); g.Compare(server) != 0 {
+		t.Fatalf("streamed %s, server %s: want equal", g, server)
+	}
+	if purged := MustGTID(uuidA + ":1-3"); !g.Contains(purged) {
+		t.Fatalf("%s must contain the purged %s", g, purged)
+	}
+	g.Add(MustGTID(uuidA + ":6"))
+	if got := g.String(); got != uuidA+":1-10" {
+		t.Fatalf("gap closed: %q", got)
+	}
+}
+
+// A position stored while gaps were misread names the uuid twice; it parses to
+// the set it stands for.
+func TestParseGTIDRepeatedUUID(t *testing.T) {
+	g := MustGTID(uuidA + ":10," + uuidA + ":1-5:7-9")
+	if got := g.String(); got != uuidA+":1-5:7-10" {
+		t.Fatalf("String() = %q", got)
+	}
+}
+
+// MySQL 8.4 writes a uuid's untagged and tagged intervals in one part: a tag
+// applies to every interval after it, up to the next tag.
+func TestParseGTIDMixedTags(t *testing.T) {
+	g, err := ParseGTID(uuidA + ":1-5:7:blue:1-3:5:green:2")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	want := MustGTID(uuidA + ":1-5:7," + uuidA + ":blue:1-3:5," + uuidA + ":green:2")
+	if g.Compare(want) != 0 {
+		t.Fatalf("got %s, want %s", g, want)
+	}
+	if g.Contains(MustGTID(uuidA + ":green:1")) {
+		t.Fatal("an untagged transaction must not count for a tag")
+	}
+}
+
+func TestParseGTIDRejectsMalformedParts(t *testing.T) {
+	for _, s := range []string{
+		uuidA, uuidA + ":", uuidA + ":blue", uuidA + ":1-5:blue", uuidA + ":blue:green:1",
+		uuidA + ":1-5:", uuidA + ":5-1", uuidA + ":-tag:1", uuidA + ":bl-ue:1",
+	} {
+		if g, err := ParseGTID(s); err == nil {
+			t.Errorf("ParseGTID(%q) = %s, want an error", s, g)
+		}
+	}
+}
