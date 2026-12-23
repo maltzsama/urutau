@@ -285,10 +285,10 @@ func NormalizeSnapshot(v any, dbType string, loc *time.Location) any {
 }
 
 // normalizeUnsigned returns an UNSIGNED BIGINT cell as uint64. go-sql-driver
-// returns one three ways: uint64 over the text protocol (a query without
-// args), and over the binary protocol (a query with args, as every bounded
-// chunk is) int64 when it fits in 63 bits and its decimal text above that.
-// Bounds and rows must carry one type whichever protocol served them: chunk
+// returns one as int64 when it fits in 63 bits and as its decimal text above
+// that, over both the text protocol (a query without args) and the binary one
+// (a query with args, as every bounded chunk is); a uint64 is kept as is.
+// Bounds and rows must carry one type whatever form they arrive in: chunk
 // bounds that mix int64 and uint64 cannot be encoded, and the uint64 codec
 // rejects the text form. A value that is none of these is returned as is, so
 // the codec reports it.

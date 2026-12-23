@@ -300,8 +300,8 @@ func buildImage(rj *refJoin, rec arrow.RecordBatch) (*snapshot, error) {
 }
 
 // normalizeKey collapses the driver's int-width variants so the same
-// logical key from a SQL reference (MySQL UNSIGNED → uint64) and from the
-// binlog (int64) hits the same index entry — the int family shares a
+// logical key held as uint64 (an unsigned Arrow column) and as int64 (a
+// signed one) hits the same index entry — the int family shares a
 // non-negative space. string vs int stay distinct; float widths stay
 // distinct (0.1f ≠ 0.1). []byte becomes string. A cross-type mismatch
 // between reference and wire is caught at boot (P4), so this only has to

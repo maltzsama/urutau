@@ -85,6 +85,9 @@ func (c *Chunker) columnStats(ctx context.Context, col string) (dataType string,
 	return dataType, maxLen, err
 }
 
+// minMax returns the lowest and highest key, both nil for an empty table. The
+// values are scanned like any chunk bound, so an UNSIGNED BIGINT key comes out
+// as uint64 whatever form the driver returns it in.
 func (c *Chunker) minMax(ctx context.Context, col string) (minVal, maxVal any, err error) {
 	query := fmt.Sprintf(
 		"SELECT (SELECT `%s` FROM `%s`.`%s` ORDER BY `%s` ASC LIMIT 1), "+
@@ -92,8 +95,16 @@ func (c *Chunker) minMax(ctx context.Context, col string) (minVal, maxVal any, e
 		col, c.schema, c.table, col,
 		col, c.schema, c.table, col,
 	)
-	err = c.db.QueryRowContext(ctx, query).Scan(&minVal, &maxVal)
-	return minVal, maxVal, err
+	rows, err := c.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	bounds, err := scanRow(rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	return bounds[0], bounds[1], nil
 }
 
 // partitionNumeric splits [min, max] into n arithmetically even ranges.
@@ -102,10 +113,10 @@ func (c *Chunker) minMax(ctx context.Context, col string) (minVal, maxVal any, e
 // progression across the key domain), rebuilt against source.Chunk
 // instead of Olake's own types.Chunk.
 //
-// go-sql-driver returns an unsigned BIGINT as uint64, which may exceed
-// int64, so the split runs over the offset from min in uint64 and each
-// boundary goes back to the key's own type: uint64 bounds for an unsigned
-// key, int64 otherwise.
+// minMax returns an unsigned BIGINT key as uint64, which may exceed int64, so
+// the split runs over the offset from min in uint64 and each boundary goes
+// back to the key's own type: uint64 bounds for an unsigned key, int64
+// otherwise.
 func (c *Chunker) partitionNumeric(minVal, maxVal any, n int) ([]source.Chunk, error) {
 	var width uint64
 	var at func(off uint64) any
@@ -178,8 +189,8 @@ func boundTuple(v any) []any {
 	return []any{v}
 }
 
-// toInt64 reads a numeric partition bound: a Go integer, or the text form
-// the driver returns over the text protocol. Anything else is an error.
+// toInt64 reads a signed numeric partition bound: a Go integer, or its text
+// form. Anything else is an error.
 func toInt64(v any) (int64, error) {
 	if b, ok := v.([]byte); ok {
 		return core.ParseInt64(b)
