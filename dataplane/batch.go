@@ -105,8 +105,9 @@ type Batch struct {
 	// earlier ones carry the previous transaction's position (the last one
 	// safe to commit), which a commit between two of them records. Position
 	// alone then cannot tell a cut batch that was applied from one that was
-	// not, so a partial batch counts as durable only once its table is
-	// committed strictly beyond its position (#823).
+	// not, so a partial batch counts as durable only once the worker names it
+	// by its Seq, or its table is committed strictly beyond its position
+	// (#823, #929).
 	Partial bool
 
 	// TxnOpen marks a batch that more batches of the same source transaction

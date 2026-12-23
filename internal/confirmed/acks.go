@@ -8,7 +8,8 @@ import (
 )
 
 // Ack is what a worker's ack says: the commit of table through Position, or,
-// with a MarkerID and no position, the commit of a snapshot window's rows.
+// with a MarkerID and no position, the commit of a snapshot window's rows or of
+// a partial batch.
 type Ack struct {
 	Table    string
 	Position string
@@ -23,7 +24,8 @@ const (
 	// AckCommitted: the batches the commit covers left the worker's in-flight
 	// window, and the position was recorded unless the table is staged.
 	AckCommitted AckOutcome = iota
-	// AckMarker: a snapshot window's Closes marker was released.
+	// AckMarker: a snapshot window's Closes marker or a partial batch was
+	// released.
 	AckMarker
 	// AckStale: dropped, a superseded generation's ack on a staged table.
 	AckStale
@@ -45,7 +47,8 @@ type AckHost interface {
 	Staged(table string) bool
 	// Superseded reports whether epoch is not worker's current generation.
 	Superseded(worker string, epoch uint64) bool
-	// ReleaseMarker takes a Closes marker out of worker's in-flight window.
+	// ReleaseMarker takes a Closes marker or a partial batch out of worker's
+	// in-flight window.
 	ReleaseMarker(worker string, id uint64)
 	// Release takes out of worker's in-flight window every batch of table
 	// the commit at pos covers, and returns the position through which the

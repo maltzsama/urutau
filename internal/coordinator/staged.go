@@ -112,10 +112,8 @@ func (h stagedHost) Log() *slog.Logger { return h.c.log }
 // releaseCommittedCycles takes out of every owner's in-flight index the
 // table's batches a cycle committed at p covers. A table's cycles commit in
 // order, so everything of it before p is durable for all its owners, whether
-// or not they had rows in this cycle. An owner's ack of its own staged share
-// carries that share's position, which does not release a partial batch
-// (#823): the owner that had rows in a transaction's earlier batches and none
-// in its last would hold them in flight until its next rows.
+// or not they had rows in this cycle: an owner's own acks may not have
+// released them yet.
 func (c *Coordinator) releaseCommittedCycles(table string, p position.Position) {
 	owners, _ := c.loadRouting().OwnersOf(table)
 	for _, w := range owners {

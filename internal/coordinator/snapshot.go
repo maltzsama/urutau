@@ -280,9 +280,9 @@ func (c *Coordinator) heldChunkMarkers(worker string) []snapshot.Marker {
 	return c.markers.Held(worker, func(id uint64) bool { return idx != nil && idx.Holds(id) })
 }
 
-// onMarkerAck releases a Closes marker the worker acked by id: the window's
-// rows are committed (#468). It advances no position — the window's rows
-// carry none.
+// onMarkerAck releases a Closes marker or a partial batch the worker acked by
+// id: its rows are committed (#468, #929). It advances no position — a window's
+// rows carry none, and a partial batch's transaction is still open.
 func (c *Coordinator) onMarkerAck(worker string, id uint64) {
 	idx := c.index.Of(worker)
 	if idx == nil {

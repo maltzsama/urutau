@@ -23,8 +23,9 @@ type Batch struct {
 	Marker bool
 	// Partial is a batch that does not end its table's rows of a transaction
 	// (dataplane.Batch.Partial). It carries the previous transaction's
-	// position, so an ack at that position does not say it was committed:
-	// it leaves only once the table is acked strictly beyond it (#823).
+	// position, so an ack at that position does not say it was committed: it
+	// leaves on the ack of its own id, or once the table is acked strictly
+	// beyond it (#823, #929).
 	Partial bool
 	// TxnOpen and Staged: popping the batch does not say the worker is durable
 	// through High, for more of its transaction was still to be sent
@@ -209,14 +210,16 @@ func (p *PositionIndex) popCoveredLocked() (freed int64, freedOversized bool, po
 	return freed, freedOversized, popped
 }
 
-// releaseMarker removes a Closes marker on the ack of its id — the worker
-// committed the window's rows — and pops the batches behind it that their
-// table's acks already cover.
+// ReleaseMarker removes the Closes marker or the partial batch the worker acked
+// by id — it committed the window's rows, or the batch's — and pops the batches
+// behind it that their table's acks already cover. A partial batch cannot wait
+// for a later position: that one comes with the batch that ends its
+// transaction, which is not sent while the earlier ones fill the budget (#929).
 func (p *PositionIndex) ReleaseMarker(id uint64) (freed int64, freedOversized bool, popped []uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for i, h := range p.head {
-		if h.ID == id && h.Marker {
+		if h.ID == id && (h.Marker || h.Partial) {
 			freed, freedOversized = h.Bytes, h.Oversized
 			popped = []uint64{h.ID}
 			p.head = append(p.head[:i:i], p.head[i+1:]...)

@@ -8,10 +8,12 @@ import (
 )
 
 // installAcks installs the worker's two acks to the coordinator: a commit's
-// position, and a Closes marker's id once its window's rows are committed.
+// position, and the id of a Closes marker or of a partial batch once its rows
+// are committed.
 func installAcks(w *worker.Worker, sender *sessionSender, epoch uint64, cfg RemoteConfig) {
 	// A Closes marker is acked by its own id once its window's rows are
 	// committed; the coordinator releases the marker on nothing else (#468).
+	// A partial batch is too: the position it carries is the one before it.
 	w.OnMarkerCommitted(func(table string, id uint64) {
 		if cfg.FaultAckGate != nil && cfg.FaultAckGate.Load() {
 			return

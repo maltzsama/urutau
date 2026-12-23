@@ -29,7 +29,8 @@ type batcher struct {
 	// must be flushed on its own (WK-001 C5.4): the coordinator tracks each
 	// Seq as one cycle and expects exactly one delivery per (table, seq).
 	pendingSeq uint64
-	// pendingMarkers are the markers of pending's windows (queueMarkers).
+	// pendingMarkers are what pending's commit acks by id: the markers of its
+	// windows and its partial batches (queueMarkers).
 	pendingMarkers []uint64
 }
 
@@ -151,11 +152,16 @@ func (b *batcher) handleData(ing Ingest) error {
 	}
 	// Enrich the whole batch (columnar seam). Deletes bypass the join, so no
 	// single-row special case is needed.
+	partial, seq, stages := batch.Partial, batch.Seq, b.p.stage(batch)
 	enriched, dropped, err := b.p.enrichStreamBatch(b.ctx, batch, b.bufferEmpty)
 	if err != nil {
 		return err
 	}
 	if dropped {
+		// A staged one left an empty batch in pending, which acks it.
+		if partial && !stages {
+			b.pendingMarkers = append(b.pendingMarkers, seq)
+		}
 		return nil
 	}
 	batch = enriched
@@ -200,8 +206,8 @@ func (b *batcher) deliverEmpty(bt *dataplane.Batch) error {
 	return b.ready(columnar.EmptyBatch(bt, b.p.mode), 0, 0, 0)
 }
 
-// flush commits the pending batches and then queues the markers of the
-// windows they carried, in that order.
+// flush commits the pending batches and then queues what that commit acks by
+// id, in that order.
 func (b *batcher) flush() error {
 	markers := b.pendingMarkers
 	b.pendingMarkers = nil
@@ -225,6 +231,11 @@ func (b *batcher) addPending(bt *dataplane.Batch, rows int) error {
 	}
 	b.pending = append(b.pending, bt)
 	b.pendingSeq = bt.Seq
+	if bt.Partial {
+		// Its position is the previous transaction's, so the commit's position
+		// does not say the batch is in it: its id does (#929).
+		b.pendingMarkers = append(b.pendingMarkers, bt.Seq)
+	}
 	b.pendingRows, b.pendingBytes = b.pendingRows+rows, b.pendingBytes+columnar.BatchBytes(bt)
 	if (b.w.cfg.MaxRows > 0 && b.pendingRows >= b.w.cfg.MaxRows) || b.pendingBytes >= b.w.cfg.MaxBytes {
 		return b.flush()
