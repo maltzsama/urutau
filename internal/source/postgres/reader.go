@@ -39,6 +39,12 @@ import (
 // the server, advancing the slot's confirmed_flush point.
 const statusInterval = 10 * time.Second
 
+// aliveInterval bounds how long the reader stays silent while it has work: a
+// long transaction to decode, or a record the pipeline has no room for. The
+// server drops a client that says nothing for wal_sender_timeout, and its
+// request for a reply waits behind the data not read yet.
+const aliveInterval = 2 * time.Second
+
 // Logical message type bytes (pgoutput protocol).
 const (
 	msgBegin    = 'B'
@@ -233,6 +239,13 @@ type Reader struct {
 	// Begin message (pgoutput proto_version=1). Stamped on every row of the
 	// transaction at enqueue. Loop-goroutine only, like txn.
 	curCommitTS time.Time
+
+	// lastStatus is when the server last heard from the reader. sendStatus
+	// and aliveEvery replace the replication connection and aliveInterval in
+	// tests. Loop-goroutine only.
+	lastStatus time.Time
+	sendStatus func(context.Context, position.LSN) error
+	aliveEvery time.Duration
 
 	mu     sync.Mutex
 	synced *position.LSN // end LSN of the last committed transaction
@@ -553,6 +566,9 @@ func (r *Reader) runReplication(ctx context.Context, start *position.LSN) error 
 			if err := r.handleXLogData(ctx, walData); err != nil {
 				return err
 			}
+			if err := r.stayAlive(ctx); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -848,9 +864,58 @@ func (r *Reader) sendStandby(ctx context.Context) error {
 		faultinject.At(faultinject.PostgresSlotConfirmBefore,
 			"slot", r.cfg.SlotName, "lsn", cur.String())
 	}
+	r.lastStatus = time.Now()
+	if r.sendStatus != nil {
+		return r.sendStatus(ctx, cur)
+	}
 	return pglogrepl.SendStandbyStatusUpdate(ctx, r.conn.PgConn(), pglogrepl.StandbyStatusUpdate{
 		WALWritePosition: pglogrepl.LSN(cur),
 	})
+}
+
+// aliveIn returns how long the reader may still stay silent.
+func (r *Reader) aliveIn() time.Duration {
+	every := r.aliveEvery
+	if every == 0 {
+		every = aliveInterval
+	}
+	return every - time.Since(r.lastStatus)
+}
+
+// stayAlive sends a status update when the last one is older than
+// aliveInterval.
+func (r *Reader) stayAlive(ctx context.Context) error {
+	if r.aliveIn() > 0 {
+		return nil
+	}
+	return r.sendStandby(ctx)
+}
+
+// emit hands b to the pipeline, which takes ownership once it returns nil. A
+// pipeline with no room blocks it: that is the backpressure, and the server
+// must keep hearing from the reader meanwhile, or it ends the stream and the
+// whole transaction is sent again.
+func (r *Reader) emit(ctx context.Context, b *dataplane.Batch) error {
+	select {
+	case r.batchOut <- b:
+		return nil
+	default:
+	}
+	for {
+		alive := time.NewTimer(max(r.aliveIn(), 0))
+		select {
+		case r.batchOut <- b:
+			alive.Stop()
+			return nil
+		case <-ctx.Done():
+			alive.Stop()
+			return ctx.Err()
+		case <-alive.C:
+			if err := r.sendStandby(ctx); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // SetConfirmed installs the confirmed-position callback.

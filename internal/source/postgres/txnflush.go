@@ -63,16 +63,14 @@ func (r *Reader) closeTxn(ctx context.Context, pos position.LSN) error {
 	for i, hb := range pending {
 		b := &dataplane.Batch{Table: hb.target, Record: hb.rec, Mode: dataplane.UpsertMode,
 			Partial: hb.partial, TxnOpen: i < len(pending)-1}
-		select {
-		case r.batchOut <- b:
-		case <-ctx.Done():
+		if err := r.emit(ctx, b); err != nil {
 			// Release this record and every record not yet sent.
 			for _, rest := range pending[i:] {
 				if rest.rec != nil {
 					rest.rec.Release()
 				}
 			}
-			return ctx.Err()
+			return err
 		}
 	}
 	r.safePos = pos.String()
