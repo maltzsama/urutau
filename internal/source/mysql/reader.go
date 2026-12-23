@@ -567,7 +567,8 @@ func (r *Reader) keyOf(ref TableRef, tbl *schema.Table, row []any) []any {
 // record in order. Each table's last record carries the transaction's
 // position: the table then holds all its rows of it. Its earlier records
 // carry the previous safe position, so an ack cannot advance the checkpoint
-// past rows still owed (#456), and are marked partial (#823).
+// past rows still owed (#456), and are marked partial (#823). All but the last
+// record are TxnOpen (dataplane.Batch.TxnOpen).
 func (r *Reader) closeTxn() error {
 	for _, target := range r.encoderOrder {
 		if rec := r.encoders[target].materialize(); rec != nil {
@@ -592,14 +593,13 @@ func (r *Reader) closeTxn() error {
 			r.releasePending()
 			return err
 		}
-		hb.rec.Release()
-		hb.rec = rebuilt
+		hb.rec = rebuilt // WithPosition released the old record
 	}
 
 	pending := r.pending
 	r.pending = nil
 	for i, hb := range pending {
-		b := &dataplane.Batch{Table: hb.target, Record: hb.rec, Mode: dataplane.UpsertMode, Partial: hb.partial}
+		b := &dataplane.Batch{Table: hb.target, Record: hb.rec, Mode: dataplane.UpsertMode, Partial: hb.partial, TxnOpen: i < len(pending)-1}
 		if err := r.sendBatch(b); err != nil {
 			// Release this record and every record not yet sent: a failed
 			// send must not leak the transaction's Arrow buffers.

@@ -29,12 +29,12 @@ func (h *fakeAckHost) Superseded(worker string, epoch uint64) bool {
 	return h.epoch[worker] != epoch
 }
 func (h *fakeAckHost) ReleaseMarker(_ string, id uint64) { h.markers = append(h.markers, id) }
-func (h *fakeAckHost) Release(worker, table string, pos position.Position) bool {
+func (h *fakeAckHost) Release(worker, table string, pos position.Position) (position.Position, bool) {
 	if h.noWindow[worker] {
-		return false
+		return nil, false
 	}
 	h.released = append(h.released, worker+" "+table+" "+pos.String())
-	return true
+	return pos, true // the window emptied through the commit
 }
 
 // On a table the worker commits itself an ack releases the batches and

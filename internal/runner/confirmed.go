@@ -38,13 +38,13 @@ func (r *Runner) updateCommitted(table string, pos position.Position) {
 
 // deliverFunc is the relay's dispatch callback: it parses a batch position
 // string with the source and records it for the confirmed-point rule.
-func (r *Runner) deliverFunc(src source.Source) func(table, pos string) {
-	return func(table, pos string) {
+func (r *Runner) deliverFunc(src source.Source) func(table, pos string, txnOpen bool) {
+	return func(table, pos string, txnOpen bool) {
 		if pos == "" {
 			return
 		}
 		if p, err := src.ParsePosition(pos); err == nil {
-			r.noteDelivered(table, p)
+			r.noteRead(table, p, txnOpen)
 		}
 	}
 }
@@ -53,6 +53,14 @@ func (r *Runner) deliverFunc(src source.Source) func(table, pos string) {
 // the relay dispatches it, before it is routed or gated. It is the
 // "delivered" half of the confirmed-point rule.
 func (r *Runner) noteDelivered(table string, pos position.Position) {
+	r.noteRead(table, pos, false)
+}
+
+// noteRead is noteDelivered for a batch that may leave its transaction open
+// (dataplane.Batch.TxnOpen): the table is owed up to pos, but the dispatched
+// position waits for the batch that ends the transaction, or a commit of the
+// first table would confirm past the rows of the ones not read yet (#926).
+func (r *Runner) noteRead(table string, pos position.Position, txnOpen bool) {
 	if pos == nil {
 		return
 	}
@@ -60,6 +68,9 @@ func (r *Runner) noteDelivered(table string, pos position.Position) {
 	defer r.posMu.Unlock()
 	if cur, ok := r.delivered[table]; !ok || cur == nil || pos.Compare(cur) > 0 {
 		r.delivered[table] = pos
+	}
+	if txnOpen {
+		return
 	}
 	if r.dispatched == nil {
 		r.dispatched = pos

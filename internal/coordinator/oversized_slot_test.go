@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maltzsama/urutau/internal/inflight"
 	pb "github.com/maltzsama/urutau/internal/transport/pb/urutau/v1"
 	"github.com/maltzsama/urutau/position"
 )
@@ -42,7 +43,7 @@ func TestUndeliveredOversizedBatchFreesTheOversizedSlot(t *testing.T) {
 	}{
 		{"unparsable position", func(t *testing.T, c *Coordinator, w *workerState, n int64) error {
 			c.src = unparsablePositions{}
-			return c.deliverBatch(context.Background(), w, &pb.BatchMeta{Table: "raw.orders", BatchId: 7}, nil, nil, n, false, "not-a-position")
+			return c.deliverBatch(context.Background(), w, &pb.BatchMeta{Table: "raw.orders", BatchId: 7}, nil, nil, n, false, "not-a-position", inflight.Batch{})
 		}},
 		{"send cancelled", func(t *testing.T, c *Coordinator, w *workerState, n int64) error {
 			for len(w.queue) < cap(w.queue) {
@@ -50,7 +51,7 @@ func TestUndeliveredOversizedBatchFreesTheOversizedSlot(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
-			return c.deliverBatch(ctx, w, &pb.BatchMeta{Table: "raw.orders", BatchId: 7}, nil, nil, n, false, "0/30")
+			return c.deliverBatch(ctx, w, &pb.BatchMeta{Table: "raw.orders", BatchId: 7}, nil, nil, n, false, "0/30", inflight.Batch{})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

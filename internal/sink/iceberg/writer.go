@@ -99,10 +99,22 @@ func NewTableWriter(ctx context.Context, cat catalog.Catalog, ident table.Identi
 	if err != nil {
 		return nil, fmt.Errorf("iceberg: delete schema: %w", err)
 	}
-	delSchema, err := table.SchemaToArrowSchema(delISchema, nil, true, false)
+	inTableOrder, err := table.SchemaToArrowSchema(delISchema, nil, true, false)
 	if err != nil {
 		return nil, fmt.Errorf("iceberg: delete schema: %w", err)
 	}
+	// Select keeps the table's column order; the keys (delCols, eqIDs) come in
+	// the primary key's, which may differ.
+	delFields := make([]arrow.Field, len(primaryKey))
+	for i, name := range primaryKey {
+		at := inTableOrder.FieldIndices(name)
+		if len(at) != 1 {
+			return nil, fmt.Errorf("iceberg: %v: primary key column %q is not one column of the delete schema", ident, name)
+		}
+		delFields[i] = inTableOrder.Field(at[0])
+	}
+	delMeta := inTableOrder.Metadata()
+	delSchema := arrow.NewSchema(delFields, &delMeta)
 
 	metaByName := make(map[string]core.MetadataColumn, len(meta))
 	for _, m := range meta {

@@ -76,3 +76,29 @@ func TestCutTransactionMarksItsEarlierBatchesPartial(t *testing.T) {
 		}
 	}
 }
+
+// Every batch of a transaction but the last one says more of it follows,
+// whether the rest is the same table's or another's (#926).
+func TestEveryBatchButTheTransactionsLastIsOpen(t *testing.T) {
+	ch := make(chan rowchange.Change, 100)
+	p := New(ch)
+	p.SetSchemas(txnSchemas())
+	p.BoundTransactions()
+	p.SetResume("g:1-4")
+	for _, c := range append(txnRows("a", "g:1-5", 0, 3), txnRows("b", "g:1-5", 10, 2)...) {
+		ch <- c
+	}
+	ch <- rowchange.Change{Op: rowchange.OpTxnEnd}
+	close(ch)
+
+	for _, open := range []bool{true, false} {
+		b, err := p.Next(context.Background())
+		if err != nil || b == nil {
+			t.Fatalf("Next: %v %v", b, err)
+		}
+		if b.TxnOpen != open {
+			t.Errorf("batch of %s: TxnOpen=%v, want %v", b.Table, b.TxnOpen, open)
+		}
+		b.Release()
+	}
+}

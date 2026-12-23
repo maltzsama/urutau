@@ -89,14 +89,21 @@ func (h stagedHost) CommitStaged(ref core.TableRef, descriptors [][]byte, pos st
 	return committer.CommitStaged(h.c.runCtx, ref, descriptors, pos)
 }
 
-// Committed records the cycle's position for every owner it covered, so
-// confirmedPosition (the min) reflects the whole cycle, and releases what the
-// cycle made durable from every owner's in-flight index.
+// Committed releases what the cycle made durable from every owner's in-flight
+// index, and records each owner's position. That is the cycle's only for an
+// owner left with nothing in flight, on a transaction wholly sent: otherwise
+// it says nothing of the owner's other tables (#927).
 func (h stagedHost) Committed(cy *staged.Cycle, p position.Position) {
-	for owner := range cy.Owners {
-		h.c.recordConfirmed(owner, p)
-	}
 	h.c.releaseCommittedCycles(cy.Ref.Target, p)
+	for owner := range cy.Owners {
+		idx := h.c.index.Of(owner)
+		switch {
+		case !cy.TxnOpen && (idx == nil || idx.InFlight() == 0):
+			h.c.recordConfirmed(owner, p)
+		case idx != nil:
+			h.c.recordConfirmed(owner, idx.Durable())
+		}
+	}
 }
 
 func (h stagedHost) Fail(err error)    { h.c.fail(fmt.Errorf("coordinator: %w", err)) }
@@ -105,10 +112,8 @@ func (h stagedHost) Log() *slog.Logger { return h.c.log }
 // releaseCommittedCycles takes out of every owner's in-flight index the
 // table's batches a cycle committed at p covers. A table's cycles commit in
 // order, so everything of it before p is durable for all its owners, whether
-// or not they had rows in this cycle. An owner's ack of its own staged share
-// carries that share's position, which does not release a partial batch
-// (#823): the owner that had rows in a transaction's earlier batches and none
-// in its last would hold them in flight until its next rows.
+// or not they had rows in this cycle: an owner's own acks may not have
+// released them yet.
 func (c *Coordinator) releaseCommittedCycles(table string, p position.Position) {
 	owners, _ := c.loadRouting().OwnersOf(table)
 	for _, w := range owners {

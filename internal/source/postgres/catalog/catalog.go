@@ -134,6 +134,10 @@ func queryPK(ctx context.Context, db *sql.DB, s, t string) ([]string, error) {
 // table. Mappable columns map to their canonical kind; unmappable ones are
 // carried as KindUnknown so a declared cast can land them explicitly — never
 // silent coercion. The source knows nothing about any sink.
+//
+// Nullability comes from attnotnull. Without it every column would be
+// declared NOT NULL, the sink would create every column required, and a NULL
+// would have no representation there.
 func CanonicalSchema(tbl *TableState) (core.Schema, error) {
 	cols := make([]core.Column, 0, len(tbl.Columns))
 	for _, col := range tbl.Columns {
@@ -141,6 +145,7 @@ func CanonicalSchema(tbl *TableState) (core.Schema, error) {
 		if err != nil {
 			return core.Schema{}, fmt.Errorf("postgres: column %q: %w", col.Name, err)
 		}
+		ct.Nullable = !col.NotNull
 		cols = append(cols, core.Column{Name: col.Name, Type: ct})
 	}
 	var pk []string

@@ -91,8 +91,9 @@ func closesBatch(p *tablePipeline, ing Ingest, deliverEmpty func(*dataplane.Batc
 }
 
 // OnMarkerCommitted installs the observer told, by id, of every Closes marker
-// whose window's rows are committed (or that emitted none): the coordinator
-// releases the marker on it, never on a position ack (#468).
+// whose window's rows are committed (or that emitted none), and of every
+// partial batch whose rows are: the coordinator releases them on it, as no
+// position ack of their own commit can (#468, #929).
 func (w *Worker) OnMarkerCommitted(f func(table string, id uint64)) { w.onMarker = f }
 
 // markerCommitted reports a marker done, when it has an id to report.
@@ -102,8 +103,8 @@ func (w *Worker) markerCommitted(table string, id uint64) {
 	}
 }
 
-// queueMarkers hands the committer the Closes markers of the windows whose
-// rows it was just given. The committer acks them once those rows are staged
+// queueMarkers hands the committer the ids to ack for the rows it was just
+// given: their windows' Closes markers and their partial batches. The committer acks them once those rows are staged
 // or committed: acked by the batcher, a worker killed before the ship had
 // already reported its window done, the coordinator skipped the chunk on redo
 // and the window's cycle blocked the table's send order (chaos-1M-a3da90e).

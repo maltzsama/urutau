@@ -31,7 +31,9 @@ if ! minikube image ls 2>/dev/null | grep -q "$IMAGE"; then
 fi
 
 "$KUBECTL" apply -f test/e2e/pods/k8s/runner/rbac.yaml >/dev/null
-"$KUBECTL" -n "$NS" delete job "$JOB" --ignore-not-found --wait=true >/dev/null
+# Foreground: the call returns once the Job's Pod is gone too. A Pod left
+# terminating would be picked below as if it were the new run's.
+"$KUBECTL" -n "$NS" delete job "$JOB" --ignore-not-found --wait=true --cascade=foreground >/dev/null
 
 # Scenario knobs pass through as env; empty ones are left unset.
 envs=""

@@ -66,7 +66,6 @@ func TestCodecRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	got, err := DecodeBatch(rec, "raw.orders", schema.PrimaryKey)
 	if err != nil {
@@ -150,7 +149,6 @@ func TestCodecLargeInt64(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	got, err := DecodeBatch(rec, "t", schema.PrimaryKey)
 	if err != nil {
@@ -195,7 +193,6 @@ func TestCodecDecimal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	got, err := DecodeBatch(rec, "t", schema.PrimaryKey)
 	if err != nil {
@@ -243,7 +240,6 @@ func TestCodecNegativeScaleDecimal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	col := rec.Column(0).(*array.Decimal128)
 	if got := col.DataType().(*arrow.Decimal128Type).Scale; got != -2 {
@@ -292,7 +288,6 @@ func TestCodecDeleteKeyOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	got, err := DecodeBatch(rec, "t", schema.PrimaryKey)
 	if err != nil {
@@ -337,7 +332,6 @@ func TestCodecPartialBeforeBackfillsKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	got, err := DecodeBatch(rec, "t", schema.PrimaryKey)
 	if err != nil {
@@ -408,7 +402,6 @@ func TestCodecKindCoverageMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	got, err := DecodeBatch(rec, "t", schema.PrimaryKey)
 	if err != nil {
@@ -496,7 +489,6 @@ func TestCodecBinaryLifetimeAfterRelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc reader: %v", err)
 	}
-	defer r.Release()
 	rec, err := r.Read()
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
@@ -507,10 +499,10 @@ func TestCodecBinaryLifetimeAfterRelease(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 
-	// LIFETIME (the real T-5): release the record BEFORE reading the
-	// decoded value. DecodeBatch must have cloned the bytes — if it had
+	// LIFETIME (the real T-5): release the reader, which owns the record,
+	// BEFORE reading the decoded value. DecodeBatch must have cloned the bytes — if it had
 	// aliased the record's buffers, this read would be use-after-free.
-	rec.Release()
+	r.Release()
 
 	v := got[0].After["data"].([]byte)
 	if !bytes.Equal(v, []byte{1, 2, 3}) {
@@ -528,7 +520,6 @@ func TestCodecBinaryLifetimeAfterRelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read2: %v", err)
 	}
-	defer rec2.Release()
 	got2, err := DecodeBatch(rec2, "t", schema.PrimaryKey)
 	if err != nil {
 		t.Fatalf("decode2: %v", err)
@@ -575,7 +566,6 @@ func TestCodecEncodeSingleDataColumn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	got, err := DecodeBatch(rec, "t", schema.PrimaryKey)
 	if err != nil {
@@ -703,7 +693,6 @@ func TestCodecCompositeKeyTypesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	got, err := DecodeBatch(rec, "t", schema.PrimaryKey)
 	if err != nil {
@@ -748,14 +737,12 @@ func TestCodecDecodeRejectsColumnPastMetadataTail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ipc read: %v", err)
 	}
-	defer rec.Release()
 
 	// Append a stray column past the metadata tail.
 	phaseBld := array.NewStringBuilder(memory.DefaultAllocator)
 	defer phaseBld.Release()
 	phaseBld.Append("extra")
-	phaseArr := phaseBld.NewStringArray()
-	defer phaseArr.Release()
+	phaseArr := phaseBld.NewStringArray() // released with cols below
 
 	cols := make([]arrow.Array, rec.NumCols()+1)
 	for i := range int(rec.NumCols()) {

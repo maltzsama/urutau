@@ -314,7 +314,10 @@ type Coordinator struct {
 	// The latest position sent per table and the worker its latest snapshot
 	// window went to: where a table's snapshot-done marker goes (#428).
 	// lastWindow is under sentMu.
-	sent       confirmed.Sent
+	sent confirmed.Sent
+	// stream holds the source batches that arrived and were not handed to
+	// their workers yet (confirmed.Stream).
+	stream     confirmed.Stream
 	sentMu     sync.Mutex
 	lastWindow map[string]*workerState
 

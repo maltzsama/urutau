@@ -24,10 +24,13 @@ func (r *Reader) deleteChangedKey(entry relEntry, before, after []any) error {
 	return nil
 }
 
-// closeTxn materializes the committing transaction's remaining rows, stamps
-// only its final record with the commit LSN, and emits every record in order.
-// Earlier pieces carry the previous safe position, so an ack cannot advance
-// the durable checkpoint past rows a later piece still owes (#456).
+// closeTxn materializes the committing transaction's remaining rows and emits
+// every record in order. Each table's last record carries the commit LSN: the
+// table then holds all its rows of the transaction. Its earlier records carry
+// the previous safe position, so an ack cannot advance the checkpoint past
+// rows still owed (#456), and are marked partial (#926). Every record but the
+// last is marked TxnOpen: the commit LSN is not confirmable to the slot until
+// the whole transaction was handed on.
 func (r *Reader) closeTxn(ctx context.Context, pos position.LSN) error {
 	for _, target := range r.encoderOrder {
 		if rec := r.encoders[target].materialize(); rec != nil {
@@ -37,29 +40,37 @@ func (r *Reader) closeTxn(ctx context.Context, pos position.LSN) error {
 	if len(r.pending) == 0 {
 		return nil
 	}
-	last := &r.pending[len(r.pending)-1]
-	rebuilt, err := transport.WithPosition(last.rec, pos.String())
-	if err != nil {
-		r.releasePending()
-		return err
+	last := make(map[string]int, len(r.encoderOrder))
+	for i, hb := range r.pending {
+		last[hb.target] = i
 	}
-	last.rec.Release()
-	last.rec = rebuilt
+	for i := range r.pending {
+		hb := &r.pending[i]
+		if last[hb.target] != i {
+			hb.partial = true
+			continue
+		}
+		rebuilt, err := transport.WithPosition(hb.rec, pos.String())
+		if err != nil {
+			r.releasePending()
+			return err
+		}
+		hb.rec = rebuilt // WithPosition released the old record
+	}
 
 	pending := r.pending
 	r.pending = nil
 	for i, hb := range pending {
-		b := &dataplane.Batch{Table: hb.target, Record: hb.rec, Mode: dataplane.UpsertMode}
-		select {
-		case r.batchOut <- b:
-		case <-ctx.Done():
+		b := &dataplane.Batch{Table: hb.target, Record: hb.rec, Mode: dataplane.UpsertMode,
+			Partial: hb.partial, TxnOpen: i < len(pending)-1}
+		if err := r.emit(ctx, b); err != nil {
 			// Release this record and every record not yet sent.
 			for _, rest := range pending[i:] {
 				if rest.rec != nil {
 					rest.rec.Release()
 				}
 			}
-			return ctx.Err()
+			return err
 		}
 	}
 	r.safePos = pos.String()

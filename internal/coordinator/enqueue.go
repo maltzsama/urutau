@@ -77,12 +77,21 @@ func (c *Coordinator) enqueueBatch(ctx context.Context, b *dataplane.Batch, meta
 	// An owner that never comes back ends the run at the delivery timeout
 	// (supervisor.tick).
 
+	// Read before the send: enqueueTo releases b.
+	table, arrival := b.Table, b.Arrival
+	var err error
 	if len(owners) == 1 {
 		handed = true
-		return c.enqueueTo(ctx, owners[0], b, meta)
+		err = c.enqueueTo(ctx, owners[0], b, meta)
+	} else {
+		err = c.enqueuePartitioned(ctx, b, meta, owners)
 	}
-
-	return c.enqueuePartitioned(ctx, b, meta, owners)
+	// Every share is in a worker's window or an expected cycle now. A failed
+	// send keeps the batch held: it was not handed on.
+	if err == nil {
+		c.stream.HandedOn(table, arrival)
+	}
+	return err
 }
 
 // enqueuePartitioned sends one source batch of a table with several
@@ -179,7 +188,9 @@ func (c *Coordinator) enqueuePartitioned(ctx context.Context, b *dataplane.Batch
 	// (ClickHouse, Couchbase) the workers commit their own sub-batches, so
 	// no cycle is tracked and none can leak.
 	if c.stagesCycles() && len(cycleOwners) > 0 {
-		c.staged.ExpectAt(core.TableRef{Target: meta.Table}, meta.BatchId, cycleOwners, reader.LastPosition())
+		ref := core.TableRef{Target: meta.Table}
+		c.staged.ExpectAt(ref, meta.BatchId, cycleOwners, reader.LastPosition())
+		c.staged.Hold(ref, meta.BatchId, b.Arrival, b.TxnOpen)
 		c.log.Debug("coordinator: cycle expected", "table", meta.Table, "seq", meta.BatchId, "nrows", nrows, "owners", cycleOwners)
 	}
 	// One copy of the meta serves every sub-batch: enqueueTo serializes it
@@ -191,7 +202,8 @@ func (c *Coordinator) enqueuePartitioned(ctx context.Context, b *dataplane.Batch
 			continue // no rows for this partition in this batch
 		}
 		subMeta.HighPos = highs[p]
-		subBatch := &dataplane.Batch{Table: b.Table, Record: sub, Watermark: b.Watermark, Mode: b.Mode}
+		subBatch := &dataplane.Batch{Table: b.Table, Record: sub, Watermark: b.Watermark, Mode: b.Mode,
+			TxnOpen: b.TxnOpen, Arrival: b.Arrival}
 		if err := c.enqueueTo(ctx, owners[p], subBatch, subMeta); err != nil {
 			// enqueueTo already released subBatch (and its Record — the same
 			// pointer as sub), so do NOT release sub again; release only the
@@ -326,14 +338,20 @@ func (c *Coordinator) enqueueTo(ctx context.Context, w *workerState, b *dataplan
 	if posStr == "" {
 		posStr = meta.LowPos
 	}
-	return c.deliverBatch(ctx, w, meta, body, metaBytes, n, snapshotRows, posStr)
+	// A snapshot-done marker repeats a position already sent for its table,
+	// which may be that of a transaction still open.
+	entry := inflight.Batch{Staged: meta.Staged, TxnOpen: meta.Window != nil && meta.Window.SnapshotDone}
+	if b != nil {
+		entry.TxnOpen, entry.Arrival = b.TxnOpen, b.Arrival
+	}
+	return c.deliverBatch(ctx, w, meta, body, metaBytes, n, snapshotRows, posStr, entry)
 }
 
 // deliverBatch queues one batch to its worker. It registers the batch in the
 // in-flight index BEFORE the send — a fast ack can arrive as soon as the batch
 // reaches the worker — and undoes that registration if the send is cancelled
-// (issue #559).
-func (c *Coordinator) deliverBatch(ctx context.Context, w *workerState, meta *pb.BatchMeta, body, metaBytes []byte, n int64, snapshotRows bool, posStr string) error {
+// (issue #559). entry carries what the index keeps of the source batch.
+func (c *Coordinator) deliverBatch(ctx context.Context, w *workerState, meta *pb.BatchMeta, body, metaBytes []byte, n int64, snapshotRows bool, posStr string, entry inflight.Batch) error {
 	var high position.Position
 	if posStr != "" {
 		var err error
@@ -347,13 +365,19 @@ func (c *Coordinator) deliverBatch(ctx context.Context, w *workerState, meta *pb
 	var idx *inflight.PositionIndex
 	if !snapshotRows {
 		if idx = c.index.Of(w.name); idx != nil {
-			idx.Add(inflight.Batch{ID: meta.BatchId, Table: meta.Table, High: high, Bytes: n, Oversized: c.budget.IsOversized(n),
-				Marker: meta.Window != nil && meta.Window.Closes, Partial: meta.Partial})
+			entry.ID, entry.Table, entry.High, entry.Bytes = meta.BatchId, meta.Table, high, n
+			entry.Oversized = c.budget.IsOversized(n)
+			entry.Marker, entry.Partial = meta.Window != nil && meta.Window.Closes, meta.Partial
+			idx.Add(entry)
 		}
 	}
 	select {
 	case w.queue <- queuedBatch{id: meta.BatchId, body: body, meta: metaBytes, snapshotRows: snapshotRows}:
-		if !snapshotRows {
+		switch {
+		case snapshotRows:
+		case entry.TxnOpen:
+			c.sent.NoteOpen(meta.Table, posStr)
+		default:
 			c.sent.Note(meta.Table, posStr)
 		}
 		return nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/maltzsama/urutau/internal/inflight"
 	pb "github.com/maltzsama/urutau/internal/transport/pb/urutau/v1"
 )
 
@@ -15,13 +16,13 @@ import (
 func TestSnapshotRowBatchesAreNotKeptForRedelivery(t *testing.T) {
 	c, w := coordHarness()
 	ctx := context.Background()
-	if err := c.deliverBatch(ctx, w, &pb.BatchMeta{Table: "raw.orders", BatchId: 1}, []byte("rows"), nil, 4, true, ""); err != nil {
+	if err := c.deliverBatch(ctx, w, &pb.BatchMeta{Table: "raw.orders", BatchId: 1}, []byte("rows"), nil, 4, true, "", inflight.Batch{}); err != nil {
 		t.Fatalf("deliverBatch (snapshot rows): %v", err)
 	}
 	if err := c.budget.Acquire(ctx, w.name, 4); err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
-	if err := c.deliverBatch(ctx, w, &pb.BatchMeta{Table: "raw.orders", BatchId: 2}, []byte("live"), nil, 4, false, "0/30"); err != nil {
+	if err := c.deliverBatch(ctx, w, &pb.BatchMeta{Table: "raw.orders", BatchId: 2}, []byte("live"), nil, 4, false, "0/30", inflight.Batch{}); err != nil {
 		t.Fatalf("deliverBatch (live): %v", err)
 	}
 

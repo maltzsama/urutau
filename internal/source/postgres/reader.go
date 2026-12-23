@@ -20,7 +20,6 @@ import (
 	"github.com/maltzsama/urutau/core"
 	"github.com/maltzsama/urutau/dataplane"
 	errs "github.com/maltzsama/urutau/internal/errors"
-	"github.com/maltzsama/urutau/internal/faultinject"
 	"github.com/maltzsama/urutau/internal/rowchange"
 	"github.com/maltzsama/urutau/position"
 	"github.com/maltzsama/urutau/source"
@@ -34,10 +33,6 @@ import (
 
 	"github.com/maltzsama/urutau/internal/source/postgres/replication"
 )
-
-// statusInterval is how often the reader reports its applied LSN back to
-// the server, advancing the slot's confirmed_flush point.
-const statusInterval = 10 * time.Second
 
 // Logical message type bytes (pgoutput protocol).
 const (
@@ -233,6 +228,13 @@ type Reader struct {
 	// Begin message (pgoutput proto_version=1). Stamped on every row of the
 	// transaction at enqueue. Loop-goroutine only, like txn.
 	curCommitTS time.Time
+
+	// lastStatus is when the server last heard from the reader. sendStatus
+	// and aliveEvery replace the replication connection and aliveInterval in
+	// tests. Loop-goroutine only.
+	lastStatus time.Time
+	sendStatus func(context.Context, position.LSN) error
+	aliveEvery time.Duration
 
 	mu     sync.Mutex
 	synced *position.LSN // end LSN of the last committed transaction
@@ -553,6 +555,9 @@ func (r *Reader) runReplication(ctx context.Context, start *position.LSN) error 
 			if err := r.handleXLogData(ctx, walData); err != nil {
 				return err
 			}
+			if err := r.stayAlive(ctx); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -830,27 +835,6 @@ func (r *Reader) advanceSyncedFloor(lsn pglogrepl.LSN) {
 		next := position.LSN(lsn)
 		r.synced = &next
 	}
-}
-
-// sendStandby reports the applied LSN, advancing the slot's confirmed
-// point server-side. It reports the confirmed (committed) position, not
-// the decoded position, to prevent Postgres from discarding WAL for
-// events still in flight to the sink.
-func (r *Reader) sendStandby(ctx context.Context) error {
-	cur := r.confirmedLSN()
-	// The commit boundary this window names: the sink commit (the confirmed
-	// position) is already durable, the slot is not yet advanced. The
-	// crash-recovery matrix arms it to prove the slot's confirmed_flush_lsn
-	// never passes the sink's committed position (see commit-boundaries.md).
-	// Only when a commit exists — an uncommitted reader has nothing to
-	// confirm, and the point would fire on the idle status tick instead.
-	if cur != 0 {
-		faultinject.At(faultinject.PostgresSlotConfirmBefore,
-			"slot", r.cfg.SlotName, "lsn", cur.String())
-	}
-	return pglogrepl.SendStandbyStatusUpdate(ctx, r.conn.PgConn(), pglogrepl.StandbyStatusUpdate{
-		WALWritePosition: pglogrepl.LSN(cur),
-	})
 }
 
 // SetConfirmed installs the confirmed-position callback.

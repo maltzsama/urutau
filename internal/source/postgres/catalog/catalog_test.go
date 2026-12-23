@@ -101,3 +101,29 @@ func TestMapColumnTypeModifiedTypes(t *testing.T) {
 		t.Errorf("numeric(10,2) = (%d,%d), want (10,2)", nc.Precision, nc.Scale)
 	}
 }
+
+// A column that accepts NULL in the source must stay nullable in the
+// canonical schema: the sink creates a non-nullable one as required, and the
+// first NULL then has no representation there.
+func TestCanonicalSchemaCarriesNullability(t *testing.T) {
+	cs, err := CanonicalSchema(&TableState{
+		Columns: []Column{
+			{Name: "id", DataType: "bigint", NotNull: true},
+			{Name: "amount", DataType: "double precision"},
+			{Name: "shape", DataType: "geometry"},
+		},
+		PKColumns: []int{0},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"id": false, "amount": true, "shape": true} {
+		col, ok := cs.Column(name)
+		if !ok {
+			t.Fatalf("column %s missing", name)
+		}
+		if col.Type.Nullable != want {
+			t.Errorf("column %s: Nullable = %v, want %v", name, col.Type.Nullable, want)
+		}
+	}
+}

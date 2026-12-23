@@ -33,3 +33,30 @@ func TestPartialBatchLeavesOnlyOnAnAckBeyondItsPosition(t *testing.T) {
 		t.Fatalf("%d batches still in flight", idx.InFlight())
 	}
 }
+
+// The worker names a partial batch it committed by its id: the batch leaves
+// then, at the position it has. Waiting for a later one, a transaction larger
+// than the worker's share of the budget filled it with its own first records
+// and the one that ends it could never be sent (#929).
+func TestPartialBatchLeavesOnTheAckOfItsID(t *testing.T) {
+	n := position.MustLSN("0/50")
+	idx := NewPositionIndex("run-1")
+	idx.Add(Batch{ID: 1, Table: "t", High: n, Bytes: 10, Partial: true, TxnOpen: true})
+	idx.Add(Batch{ID: 2, Table: "t", High: n, Bytes: 20, Partial: true, TxnOpen: true})
+
+	if freed, _, popped := idx.ReleaseMarker(1); freed != 10 || len(popped) != 1 || popped[0] != 1 {
+		t.Fatalf("ack of batch 1 released %v (%d bytes), want batch 1", popped, freed)
+	}
+	if !idx.Holds(2) {
+		t.Fatal("batch 2 left on the ack of batch 1")
+	}
+	if idx.Durable() != nil {
+		t.Fatalf("durable through %s with the transaction still open", idx.Durable())
+	}
+	// An ack by id says nothing of a batch that is not partial.
+	idx.Add(Batch{ID: 3, Table: "t", High: position.MustLSN("0/60"), Bytes: 30})
+	idx.ReleaseMarker(3)
+	if !idx.Holds(3) {
+		t.Fatal("a whole batch left on an ack by id")
+	}
+}

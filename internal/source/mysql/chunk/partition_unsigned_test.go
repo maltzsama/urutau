@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// go-sql-driver returns an unsigned BIGINT as uint64 (text protocol, the
-// minMax query), including values above math.MaxInt64. The bounds must stay
-// uint64, contiguous, and cover the observed domain without wrapping.
+// minMax returns an unsigned BIGINT key as uint64, including values above
+// math.MaxInt64. The bounds must stay uint64, contiguous, and cover the
+// observed domain without wrapping.
 func TestPartitionNumericUnsigned(t *testing.T) {
 	cases := []struct {
 		name     string

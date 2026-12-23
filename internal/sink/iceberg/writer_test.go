@@ -126,7 +126,6 @@ func TestProjectAppliesCast(t *testing.T) {
 		bld.Field(j).AppendNull()
 	}
 	rec := bld.NewRecordBatch()
-	defer rec.Release()
 	b := &dataplane.Batch{Table: "t", Record: rec, Watermark: []byte("p"), Mode: dataplane.UpsertMode}
 	defer b.Release()
 
@@ -210,7 +209,6 @@ func TestProjectErrorsOnMissingCastColumn(t *testing.T) {
 		bld.Field(j).AppendNull()
 	}
 	rec := bld.NewRecordBatch()
-	defer rec.Release()
 	b := &dataplane.Batch{Table: "t", Record: rec, Watermark: []byte("p"), Mode: dataplane.UpsertMode}
 	defer b.Release()
 

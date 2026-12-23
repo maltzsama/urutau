@@ -136,11 +136,11 @@ func DecodeBounds(b []byte) ([][]any, error) {
 		return nil, fmt.Errorf("transport: bounds ipc: %w", err)
 	}
 	defer r.Release()
+	// The reader owns the record: r.Release releases it.
 	rec, err := r.Read()
 	if err != nil {
 		return nil, fmt.Errorf("transport: bounds read: %w", err)
 	}
-	defer rec.Release()
 
 	schema := rec.Schema()
 	rowTypes := make([]core.ColumnType, rec.NumCols())

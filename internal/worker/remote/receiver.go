@@ -153,6 +153,8 @@ func (r *batchReceiver) apply(fd *flight.FlightData) error {
 		// The coordinator's per-batch commit-mode decision (WK-001 C5): stage
 		// and ship the descriptor, or commit directly.
 		Staged: meta.Staged,
+		// Acked by its id: its position does not say it was committed (#929).
+		Partial: meta.Partial,
 	}
 
 	switch {

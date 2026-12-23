@@ -364,7 +364,16 @@ func serve(ctx context.Context, sessCtx context.Context, cancelAll context.Cance
 	defer pipeCancel()
 	runErr := make(chan error, 1)
 	ingest := make(chan worker.Ingest, 1024)
-	go func() { runErr <- w.Run(pipeCtx, ingest) }()
+	go func() {
+		err := w.Run(pipeCtx, ingest)
+		// A pipeline that failed by itself delivers nothing more, and no
+		// stream ends to say so: end the session, or the coordinator waits
+		// for the acks of a worker that looks healthy.
+		if err != nil && pipeCtx.Err() == nil {
+			cancelAll(pipelineFailed{err: err})
+		}
+		runErr <- err
+	}()
 	go reportWorkerMetrics(pipeCtx, w, sender, cfg.Logger)
 
 	chunks := newChunkExecutor(assign, w, cfg.Logger, sender.send)

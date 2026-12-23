@@ -178,7 +178,6 @@ func TestProjectRecordCompositeNulls(t *testing.T) {
 		bld.Field(j).AppendNull()
 	}
 	rec2 := bld.NewRecordBatch()
-	defer rec2.Release()
 	b := &dataplane.Batch{Table: "t", Record: rec2, Watermark: []byte("w"), Mode: dataplane.UpsertMode}
 	defer b.Release()
 	rec, err := w.projectRecord(context.Background(), b)

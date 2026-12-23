@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/maltzsama/urutau/dataplane"
 	"github.com/maltzsama/urutau/internal/confirmed"
 	pb "github.com/maltzsama/urutau/internal/transport/pb/urutau/v1"
 	"github.com/maltzsama/urutau/position"
@@ -27,15 +28,20 @@ func (c *Coordinator) recordConfirmed(worker string, pos position.Position) {
 	c.confirmed.Record(worker, pos)
 }
 
-// confirmedPosition returns the minimum committed position across the workers
-// that still owe work; nil while nothing is provably committed (see
-// confirmed.Positions.Min for the rule).
+// confirmedPosition returns the position the source may be told is confirmed;
+// nil while nothing is provably committed. While source data is not durable it
+// is the one stamped on the oldest such batch (confirmed.Stream). Otherwise it
+// follows confirmed.Positions.Min: the frontier, or the boot baseline.
 func (c *Coordinator) confirmedPosition() position.Position {
 	// The dispatched frontier is read FIRST: enqueueTo makes a batch visible
 	// to the queue/index before noteSent records its position, so a frontier
 	// read before the owing snapshot can never name a batch that snapshot
 	// missed.
 	dispatched := c.dispatchedPosition()
+	mark := c.stream.Mark() // before the search, for what arrives during it
+	if oldest := c.oldestOwed(); oldest.First != 0 {
+		return c.safePosition(mark.Safe(oldest))
+	}
 	owing := c.workersOwing()
 	best, err := c.confirmed.Min(owing, dispatched)
 	if err != nil {
@@ -43,6 +49,41 @@ func (c *Coordinator) confirmedPosition() position.Position {
 		return nil
 	}
 	return best
+}
+
+// oldestOwed returns the oldest source batch not durable yet, zero when every
+// one is. The stream is read first: a batch leaves it only once it is in a
+// worker's index or a staged cycle, so it cannot be missed between the two. A
+// worker that was retired or rolled back no longer counts.
+func (c *Coordinator) oldestOwed() dataplane.Arrival {
+	oldest := c.stream.Oldest()
+	oldest = confirmed.Older(oldest, c.staged.Oldest())
+	c.mu.Lock()
+	names := make([]string, 0, len(c.workers))
+	for name := range c.workers {
+		names = append(names, name)
+	}
+	c.mu.Unlock()
+	for _, name := range names {
+		if idx := c.index.Of(name); idx != nil {
+			oldest = confirmed.Older(oldest, idx.Oldest())
+		}
+	}
+	return oldest
+}
+
+// safePosition parses the position stamped on an owed batch; nil when nothing
+// wholly arrived before it, which holds retention where it is.
+func (c *Coordinator) safePosition(safe string) position.Position {
+	if safe == "" {
+		return nil
+	}
+	p, err := c.src.ParsePosition(safe)
+	if err != nil {
+		c.log.Warn("coordinator: stamped position does not parse; not advancing retention", "pos", safe, "err", err)
+		return nil
+	}
+	return p
 }
 
 // workersOwing reports which workers hold data not yet durable (see
@@ -168,11 +209,11 @@ func (h ackHost) ReleaseMarker(worker string, id uint64) { h.c.onMarkerAck(worke
 // to the flow budget. The popped batches leave the sent list: the ack is
 // durable evidence, they need no redelivery (issue #235); the registry is
 // read under c.mu (#479).
-func (h ackHost) Release(worker, table string, pos position.Position) bool {
+func (h ackHost) Release(worker, table string, pos position.Position) (position.Position, bool) {
 	c := h.c
 	idx := c.index.Of(worker)
 	if idx == nil {
-		return false
+		return nil, false
 	}
 	freed, freedOversized, popped := idx.Truncate(table, pos)
 	c.notifyAck()
@@ -185,5 +226,5 @@ func (h ackHost) Release(worker, table string, pos position.Position) bool {
 	if w := c.workerFor(worker); w != nil {
 		w.dropSent(popped)
 	}
-	return true
+	return idx.Durable(), true
 }

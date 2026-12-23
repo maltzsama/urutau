@@ -5,11 +5,9 @@ import (
 	"time"
 )
 
-// go-sql-driver returns an UNSIGNED BIGINT three ways: uint64 over the text
-// protocol (a query without args), and over the binary protocol (a query
-// with args, as every bounded chunk is) int64 when it fits in 63 bits and
-// its decimal text above that. Bounds and snapshot rows must come out as
-// uint64 whichever protocol served them, or one chunk's bounds mix int64 with
+// An UNSIGNED BIGINT reaches the chunker as int64 when it fits in 63 bits, as
+// its decimal text above that, or as uint64. Bounds and snapshot rows must
+// come out as uint64 in every case, or one chunk's bounds mix int64 with
 // uint64 and the codec rejects rows above 2^63.
 func TestNormalizeSnapshotUnsignedBigint(t *testing.T) {
 	cases := []struct {
