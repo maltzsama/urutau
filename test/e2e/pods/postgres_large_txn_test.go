@@ -28,9 +28,13 @@ const largeTxnRows = 80_000
 //
 //   - both sink tables equal the source, so no row of the transaction was
 //     skipped as already covered by the part that committed;
-//   - at no moment was the slot's confirmed_flush_lsn past the committed
-//     position of either table, which would let the server recycle WAL the
-//     pipeline still needs.
+//   - at no moment had the slot's confirmed_flush_lsn reached the transaction
+//     while either table was still short of it, which would let the server
+//     recycle WAL the pipeline still needs.
+//
+// The transaction is also larger than one worker's share of the in-flight
+// budget once a restart has it sent again, so it must give that room back
+// before it ends (#929).
 func TestPostgresLargeTransactionSurvivesCrash(t *testing.T) {
 	requirePods(t)
 
@@ -116,7 +120,7 @@ func TestPostgresLargeTransactionSurvivesCrash(t *testing.T) {
 					}
 
 					settle(10 * time.Minute)
-					watch.finish(t)
+					watch.finish(t, sinkLSN(t, trino, bigTarget))
 				})
 			}
 
@@ -156,9 +160,10 @@ type largeTxnFault struct {
 	killCoordinator bool
 }
 
-// writeLargeTxn commits one transaction over both tables: a small-table row,
+// writeLargeTxn commits one transaction over both tables: small-table rows,
 // largeTxnRows big-table rows, an update and a delete of rows the previous
-// transaction left, and a last small-table row.
+// transaction left, and more small-table rows. The small table gets enough of
+// them at both ends for each of its partitions to have some.
 func writeLargeTxn(t *testing.T, db *sql.DB, small string, n int) {
 	t.Helper()
 	tx, err := db.Begin()
@@ -168,12 +173,12 @@ func writeLargeTxn(t *testing.T, db *sql.DB, small string, n int) {
 	defer func() { _ = tx.Rollback() }()
 	lo := n * 1_000_000
 	for _, q := range []string{
-		fmt.Sprintf("INSERT INTO %s (id, v) VALUES (%d, 'first')", small, lo),
+		fmt.Sprintf("INSERT INTO %s (id, v) SELECT g, 'first' FROM generate_series(%d, %d) g", small, lo, lo+31),
 		fmt.Sprintf(`INSERT INTO orders (id, v, amount)
 			SELECT g, repeat(md5(g::text), 32), g FROM generate_series(%d, %d) g`, lo, lo+largeTxnRows-1),
 		fmt.Sprintf("DELETE FROM orders WHERE id BETWEEN %d AND %d", lo-1_000_000, lo-1_000_000+largeTxnRows/2),
 		fmt.Sprintf("UPDATE orders SET v = 'upd%d' WHERE id BETWEEN %d AND %d", n, lo, lo+99),
-		fmt.Sprintf("INSERT INTO %s (id, v) VALUES (%d, 'last')", small, lo+1),
+		fmt.Sprintf("INSERT INTO %s (id, v) SELECT g, 'last' FROM generate_series(%d, %d) g", small, lo+32, lo+63),
 		fmt.Sprintf("UPDATE %s SET v = 'txn%d' WHERE id = 0", small, n),
 	} {
 		if _, err := tx.Exec(q); err != nil {
@@ -220,11 +225,17 @@ func confirmedLSN(t *testing.T, source *sql.DB, slot string) *position.LSN {
 // check after recovery alone would miss a slot that ran ahead and was caught
 // up with.
 type slotWatch struct {
-	stop     context.CancelFunc
-	done     chan struct{}
-	once     sync.Once
-	samples  int
-	problems []string
+	stop    context.CancelFunc
+	done    chan struct{}
+	once    sync.Once
+	samples []slotSample
+	broken  string // a sink position that does not parse
+}
+
+// slotSample is the slot and one table's committed position, read after it.
+type slotSample struct {
+	slot, sink *position.LSN
+	target     string
 }
 
 // watchSlotBehindSinks starts the sampler. The slot is read before the sinks:
@@ -259,14 +270,11 @@ func (w *slotWatch) sample(ctx context.Context, source, trino *sql.DB, slot stri
 		}
 		sink, err := position.ParseLSN(raw)
 		if err != nil {
-			w.problems = append(w.problems, fmt.Sprintf("%s: position %q does not parse: %v", target, raw, err))
+			w.broken = fmt.Sprintf("%s: position %q does not parse: %v", target, raw, err)
 			return
 		}
-		if confirmed.Compare(sink) > 0 {
-			w.problems = append(w.problems, fmt.Sprintf("slot at %s is past %s, committed at %s", confirmed, target, sink))
-		}
+		w.samples = append(w.samples, slotSample{slot: confirmed, sink: sink, target: target})
 	}
-	w.samples++
 }
 
 func (w *slotWatch) end() {
@@ -276,15 +284,47 @@ func (w *slotWatch) end() {
 	})
 }
 
-// finish stops the sampler and fails the test on any violation it saw.
-func (w *slotWatch) finish(t *testing.T) {
+// finish stops the sampler and fails the test when the slot had reached txn,
+// the case's transaction, while a table was still short of it. A slot past a
+// table's position but short of txn is right: the WAL between the two holds
+// nothing of the table.
+func (w *slotWatch) finish(t *testing.T, txn *position.LSN) {
 	t.Helper()
 	w.end()
-	if w.samples == 0 {
+	if w.broken != "" {
+		t.Fatal(w.broken)
+	}
+	if len(w.samples) == 0 {
 		t.Fatal("the slot was never compared with the sinks")
 	}
-	if len(w.problems) > 0 {
-		t.Fatalf("slot ran ahead of the sinks in %d sample(s), first: %s", len(w.problems), w.problems[0])
+	short := 0
+	for _, s := range w.samples {
+		if s.sink.Compare(txn) >= 0 {
+			continue
+		}
+		short++
+		if s.slot.Compare(txn) >= 0 {
+			t.Fatalf("slot at %s covers the transaction at %s, %s is committed only at %s", s.slot, txn, s.target, s.sink)
+		}
 	}
-	t.Logf("slot stayed at or behind both tables in %d samples", w.samples)
+	if short == 0 {
+		t.Fatalf("no sample of %d was taken before the transaction was committed everywhere", len(w.samples))
+	}
+	t.Logf("slot stayed short of the transaction at %s in the %d samples (of %d) taken before a table had it", txn, short, len(w.samples))
+}
+
+// sinkLSN is the position target is committed at.
+func sinkLSN(t *testing.T, trino *sql.DB, target string) *position.LSN {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	raw, err := committedPosition(ctx, trino, target)
+	if err != nil {
+		t.Fatalf("read %s's position: %v", target, err)
+	}
+	lsn, err := position.ParseLSN(raw)
+	if err != nil {
+		t.Fatalf("%s's position %q: %v", target, raw, err)
+	}
+	return lsn
 }
